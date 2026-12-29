@@ -830,7 +830,21 @@
 
       // Destructible obstacles (wooden crates, rocks, lightweight barriers)
       for (const obs of this.crates) {
-        if (obs.broken) continue;
+        if (obs.broken) {
+          if (obs.breakAnim && obs.breakAnim > 0) {
+            const p = 1 - obs.breakAnim / 0.22;
+            ctx.save();
+            ctx.translate(obs.x, obs.y);
+            ctx.globalAlpha = 1 - p;
+            ctx.strokeStyle = obs.type === 'rock' ? '#ffe066' : (obs.type === 'barrier' ? '#ff5714' : '#ffffff');
+            ctx.lineWidth = 4 * (1 - p);
+            ctx.beginPath();
+            ctx.arc(0, 0, obs.radius * (0.7 + p * 1.4), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          continue;
+        }
         ctx.save();
         ctx.translate(obs.x, obs.y);
         const ink = CONFIG.palette.ink;
@@ -1711,6 +1725,7 @@
 
           if (obs.hp <= 0) {
             obs.broken = true;
+            obs.breakAnim = 0.22;
             const speedBonus = Math.min(1.4, Math.max(0.75, impactSpeed / 220));
             this.truck.vx *= obs.slowdown;
             this.truck.vy *= obs.slowdown;
@@ -1804,6 +1819,12 @@
     _update(dt) {
       this.clockTime += dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 18);
+
+      for (const obs of this.maze.crates) {
+        if (obs.breakAnim && obs.breakAnim > 0) {
+          obs.breakAnim = Math.max(0, obs.breakAnim - dt);
+        }
+      }
 
       for (let i = this.popups.length - 1; i >= 0; i--) {
         const p = this.popups[i];
