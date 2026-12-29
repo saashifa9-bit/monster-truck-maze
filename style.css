@@ -200,6 +200,61 @@ body {
   pointer-events: none;
 }
 
+/* Level 1 Tutorial Banner */
+.tutorial-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(620px, calc(100vw - 32px));
+  padding: 8px 12px 8px 10px;
+  border-radius: 999px;
+  background: #fffdf7;
+  border: 3px solid var(--ink);
+  box-shadow: 0 5px 0 rgba(30, 37, 48, 0.9);
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--ink);
+  animation: fadeIn 180ms ease-out;
+}
+
+.tutorial-step {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #38bdf8;
+  border: 2px solid var(--ink);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.tutorial-text {
+  line-height: 1.25;
+}
+
+.tutorial-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: #ffe066;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tutorial-close:hover {
+  background: #ffd23f;
+}
+
 /* ---------------- Cartoon Overlays ---------------- */
 .overlay {
   position: absolute;

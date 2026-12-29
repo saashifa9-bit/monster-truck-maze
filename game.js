@@ -1476,6 +1476,7 @@
       this.clockTime = 0;
       this.shakeMag = 0;
       this.popups = [];
+      this.tutorial = { step: 0, dismissed: false, timer: 0, smashed: false };
       this.lastFrame = 0;
 
       this.records = this._loadRecords();
@@ -1514,6 +1515,9 @@
         clearStars: document.getElementById('clearStars'),
         victoryTime: document.getElementById('victoryTime'),
         victoryStars: document.getElementById('victoryStars'),
+        tutorialBanner: document.getElementById('tutorialBanner'),
+        tutorialStep: document.getElementById('tutorialStep'),
+        tutorialText: document.getElementById('tutorialText'),
       };
     }
 
@@ -1553,6 +1557,10 @@
         this.totalTime = 0;
         this.totalStars = 0;
         this.loadLevel(0, true);
+      });
+      bind('btnTutorialClose', () => {
+        this.tutorial.dismissed = true;
+        this._syncTutorial();
       });
     }
 
@@ -1651,6 +1659,7 @@
       this.particles.clear();
       this.popups = [];
       this.levelTime = 0;
+      this.tutorial = { step: 0, dismissed: false, timer: 0, smashed: false };
       this.starsCollected = 0;
       this.shakeMag = 0;
 
@@ -1726,6 +1735,7 @@
           if (obs.hp <= 0) {
             obs.broken = true;
             obs.breakAnim = 0.22;
+            this.tutorial.smashed = true;
             const speedBonus = Math.min(1.4, Math.max(0.75, impactSpeed / 220));
             this.truck.vx *= obs.slowdown;
             this.truck.vy *= obs.slowdown;
@@ -1816,6 +1826,45 @@
       this.popups.push({ x, y, text, color, life: 0.65, maxLife: 0.65 });
     }
 
+    _syncTutorial(inputState, dt) {
+      const banner = this.ui.tutorialBanner;
+      if (!banner) return;
+      const show = this.levelIndex === 0 && this.state === 'PLAYING' && !this.tutorial.dismissed && this.tutorial.step < 4;
+      banner.classList.toggle('hidden', !show);
+      if (!show || !inputState) return;
+
+      if (this.tutorial.step === 0) {
+        this.ui.tutorialStep.textContent = 'STEP 1 / 3';
+        this.ui.tutorialText.innerHTML = 'Press <kbd>W</kbd> / <kbd>↑</kbd> to drive forward, <kbd>S</kbd> / <kbd>↓</kbd> to reverse!';
+        if (inputState.up || inputState.down) {
+          this.tutorial.timer += dt;
+          if (this.tutorial.timer > 0.65) { this.tutorial.step = 1; this.tutorial.timer = 0; }
+        }
+      } else if (this.tutorial.step === 1) {
+        this.ui.tutorialStep.textContent = 'STEP 2 / 3';
+        this.ui.tutorialText.innerHTML = 'Press <kbd>A</kbd> / <kbd>←</kbd> and <kbd>D</kbd> / <kbd>→</kbd> to steer around turns!';
+        if (inputState.left || inputState.right) {
+          this.tutorial.timer += dt;
+          if (this.tutorial.timer > 0.55) { this.tutorial.step = 2; this.tutorial.timer = 0; }
+        }
+      } else if (this.tutorial.step === 2) {
+        this.ui.tutorialStep.textContent = 'STEP 3 / 3';
+        this.ui.tutorialText.innerHTML = 'Hold <kbd>SPACE</kbd> (Nitro) to build speed and <b>SMASH</b> crates & rocks!';
+        if (inputState.boost || this.tutorial.smashed) {
+          this.tutorial.step = 3;
+          this.tutorial.timer = 0;
+        }
+      } else if (this.tutorial.step === 3) {
+        this.ui.tutorialStep.textContent = 'GO!';
+        this.ui.tutorialText.innerHTML = 'Awesome! Collect stars and race to the checkered <b>FINISH</b>!';
+        this.tutorial.timer += dt;
+        if (this.tutorial.timer > 3.5) {
+          this.tutorial.step = 4;
+          banner.classList.add('hidden');
+        }
+      }
+    }
+
     _update(dt) {
       this.clockTime += dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 18);
@@ -1848,10 +1897,12 @@
         );
         this.audio.updateEngine(speedRatio, this.truck.boosting, true);
         this._checkInteractions(dt);
+        this._syncTutorial(inputState, dt);
         this.particles.update(dt);
         this._syncHUD();
       } else {
         this.audio.updateEngine(0, false, false);
+        this._syncTutorial(null, dt);
         // Keep confetti and star idle animations alive on overlays
         this.particles.update(dt);
       }
