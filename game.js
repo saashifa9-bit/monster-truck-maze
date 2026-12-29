@@ -1501,6 +1501,8 @@
         level: document.getElementById('hudLevel'),
         timer: document.getElementById('hudTimer'),
         stars: document.getElementById('hudStars'),
+        smash: document.getElementById('hudSmash'),
+        smashPill: document.getElementById('hudSmashPill'),
         nitro: document.getElementById('hudNitro'),
         trackName: document.getElementById('hudTrackName'),
         iconSoundOn: document.getElementById('iconSoundOn'),
@@ -1691,6 +1693,14 @@
       this.ui.level.textContent = `${this.levelIndex + 1} / ${LEVELS.length}`;
       this.ui.timer.textContent = this._formatTime(this.levelTime);
       this.ui.stars.textContent = `${this.starsCollected} / ${totalLevelStars}`;
+      if (this.ui.smash) {
+        const totalObs = this.maze.crates.length;
+        const smashedObs = this.maze.crates.filter((o) => o.broken).length;
+        this.ui.smash.textContent = `${smashedObs} / ${totalObs}`;
+        if (this.ui.smashPill) {
+          this.ui.smashPill.classList.toggle('done', totalObs > 0 && smashedObs === totalObs);
+        }
+      }
       this.ui.trackName.textContent = this.maze.name;
 
       const nitroPct = Math.round((this.truck.nitro / CONFIG.truck.nitroMax) * 100);

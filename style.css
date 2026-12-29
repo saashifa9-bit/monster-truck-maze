@@ -101,6 +101,14 @@ body {
   background: #ffe066;
 }
 
+.pill-smash {
+  background: #ffedd5;
+}
+
+.pill-smash.done {
+  background: #86efac;
+}
+
 .pill-nitro {
   background: #fffaf0;
 }
