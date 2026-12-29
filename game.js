@@ -159,10 +159,50 @@
         if (!AudioCtx) return;
         this.ctx = new AudioCtx();
         this._setupEngine();
+        this._startMusic();
       }
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
+    }
+
+    _startMusic() {
+      if (!this.ctx || this.musicTimer) return;
+      // Upbeat procedural cartoon racing loop (bass + bouncy lead)
+      const bass = [130.8, 130.8, 164.8, 196.0, 146.8, 146.8, 196.0, 174.6];
+      const lead = [523.3, 659.3, 587.3, 784.0, 659.3, 523.3, 587.3, 392.0];
+      let step = 0;
+      this.musicTimer = setInterval(() => {
+        if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+        const now = this.ctx.currentTime;
+        const bFreq = bass[step % bass.length];
+        const lFreq = lead[step % lead.length];
+
+        const bOsc = this.ctx.createOscillator();
+        const bGain = this.ctx.createGain();
+        bOsc.type = 'triangle';
+        bOsc.frequency.setValueAtTime(bFreq, now);
+        bGain.gain.setValueAtTime(0.022, now);
+        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        bOsc.connect(bGain);
+        bGain.connect(this.ctx.destination);
+        bOsc.start(now);
+        bOsc.stop(now + 0.2);
+
+        if (step % 2 === 0) {
+          const lOsc = this.ctx.createOscillator();
+          const lGain = this.ctx.createGain();
+          lOsc.type = 'square';
+          lOsc.frequency.setValueAtTime(lFreq, now);
+          lGain.gain.setValueAtTime(0.008, now);
+          lGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+          lOsc.connect(lGain);
+          lGain.connect(this.ctx.destination);
+          lOsc.start(now);
+          lOsc.stop(now + 0.14);
+        }
+        step++;
+      }, 220);
     }
 
     _setupEngine() {
@@ -1141,6 +1181,7 @@
       this.inMud = false;
       this.dustTimer = 0;
       this.bouncePulse = 0;
+      this.skids = [];
     }
 
     update(dt, input, maze, particles, audio, onShake) {
@@ -1225,6 +1266,20 @@
         audio.playWallThud(wallImpact / 260);
         onShake(Math.min(5, wallImpact / 60));
         this.bouncePulse = 0.25;
+      }
+
+      // Fade & record tire skid marks during sharp turns or hard braking
+      for (let i = this.skids.length - 1; i >= 0; i--) {
+        this.skids[i].life -= dt;
+        if (this.skids[i].life <= 0) this.skids.splice(i, 1);
+      }
+      const isDrifting = (Math.abs(lateralVel) > 22 && speedAbs > 65) || (throttle < 0 && forwardVel > 70);
+      if (isDrifting) {
+        const rearX = this.x - nfx * 13;
+        const rearY = this.y - nfy * 13;
+        this.skids.push({ x: rearX + nrx * 14, y: rearY + nry * 14, angle: this.angle, life: 1.6, maxLife: 1.6 });
+        this.skids.push({ x: rearX - nrx * 14, y: rearY - nry * 14, angle: this.angle, life: 1.6, maxLife: 1.6 });
+        if (this.skids.length > 140) this.skids.splice(0, this.skids.length - 140);
       }
 
       // Dust / Mud / Nitro particles
@@ -1341,6 +1396,17 @@
     }
 
     draw(ctx) {
+      // Tire skid marks left on the dirt track
+      for (const s of this.skids) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, (s.life / s.maxLife) * 0.38);
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.angle);
+        ctx.fillStyle = '#3b2817';
+        ctx.fillRect(-5, -3.5, 10, 7);
+        ctx.restore();
+      }
+
       const ink = CONFIG.palette.ink;
       ctx.save();
       ctx.translate(this.x, this.y);
