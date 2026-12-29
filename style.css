@@ -1,0 +1,535 @@
+/* ============================================================================
+   Monster Truck Maze — Single-Screen Arena Layout & Styling
+   ============================================================================ */
+
+:root {
+  --bg-deep: #11151a;
+  --bg-panel: #192028;
+  --bg-pill: #232c37;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --text-main: #f4f6f8;
+  --text-muted: #98a6b5;
+  --accent: #ff9f1c;
+  --accent-hot: #ff5714;
+  --accent-glow: rgba(255, 159, 28, 0.32);
+  --nitro: #2ec4f1;
+  --success: #38d39f;
+  --danger: #e63946;
+  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.6);
+  --radius-md: 12px;
+  --radius-lg: 18px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #242d38 0%, #141920 55%, #0c0f13 100%);
+  color: var(--text-main);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Single-screen vertical shell */
+.game-shell {
+  width: 100vw;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 10px 16px;
+}
+
+/* ---------------- HUD Header ---------------- */
+.hud {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: rgba(20, 26, 33, 0.88);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.hud-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.brand-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: repeating-conic-gradient(#f8fafc 0% 25%, #11151a 0% 50%) 0 / 9px 9px;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+.brand-title {
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.accent {
+  color: var(--accent);
+}
+
+.hud-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.stat-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  background: var(--bg-pill);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.stat-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.nitro-pill {
+  gap: 9px;
+}
+
+.nitro-track {
+  width: 78px;
+  height: 9px;
+  border-radius: 999px;
+  background: #0e1318;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.nitro-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #1698d9, #4fe3ff);
+  box-shadow: 0 0 10px rgba(46, 196, 241, 0.55);
+  transition: width 60ms linear;
+}
+
+.nitro-fill.low {
+  background: linear-gradient(90deg, #ff5714, #ff9f1c);
+  box-shadow: 0 0 10px rgba(255, 87, 20, 0.5);
+}
+
+.hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-pill);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.icon-btn:hover {
+  background: #2f3b4a;
+  border-color: rgba(255, 159, 28, 0.5);
+}
+
+.icon-btn:active {
+  transform: scale(0.94);
+}
+
+/* ---------------- Main Canvas Stage ---------------- */
+.stage {
+  position: relative;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.canvas-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#gameCanvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(0, 0, 0, 0.65);
+  background: #3a2e22;
+}
+
+/* ---------------- Overlays ---------------- */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 14, 18, 0.58);
+  backdrop-filter: blur(4px);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  animation: overlayFade 180ms ease-out;
+}
+
+@keyframes overlayFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.overlay-card {
+  position: relative;
+  width: min(460px, 100%);
+  padding: 28px 26px 26px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(165deg, rgba(31, 39, 49, 0.96), rgba(18, 23, 29, 0.97));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+  text-align: center;
+  overflow: hidden;
+}
+
+.overlay-card.compact {
+  width: min(370px, 100%);
+}
+
+.checker-stripe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background: repeating-linear-gradient(
+    90deg,
+    #f8fafc 0 14px,
+    #141920 14px 28px
+  );
+  border-bottom: 2px solid var(--accent);
+}
+
+.eyebrow {
+  margin-top: 6px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+
+.overlay-title {
+  margin-top: 6px;
+  font-size: clamp(1.55rem, 3.2vw, 2.2rem);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.08;
+  text-transform: uppercase;
+}
+
+.overlay-desc {
+  margin-top: 12px;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.controls-grid {
+  margin: 18px auto 22px;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  background: rgba(11, 15, 20, 0.55);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.controls-grid span:first-child {
+  grid-column: 1 / -1;
+  text-align: center;
+}
+
+.controls-grid span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+kbd {
+  display: inline-block;
+  padding: 2px 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-main);
+  background: #28323e;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+
+.result-grid {
+  margin: 18px 0 22px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 10px;
+}
+
+.result-item {
+  padding: 10px 8px;
+  border-radius: 10px;
+  background: rgba(11, 15, 20, 0.55);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.result-label {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.result-value {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.overlay-actions {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-ghost {
+  width: 100%;
+  padding: 12px 18px;
+  border-radius: 10px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border: none;
+  transition: transform 0.12s ease, filter 0.15s ease, background 0.15s ease;
+}
+
+.btn-primary {
+  color: #14171a;
+  background: linear-gradient(135deg, #ffb703, #ff7b00);
+  box-shadow: 0 8px 22px rgba(255, 136, 0, 0.35);
+}
+
+.btn-primary:hover {
+  filter: brightness(1.07);
+  transform: translateY(-1px);
+}
+
+.btn-secondary {
+  color: var(--text-main);
+  background: #2b3542;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.btn-secondary:hover {
+  background: #354252;
+}
+
+.btn-ghost {
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.btn-ghost:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.btn-primary:active,
+.btn-secondary:active,
+.btn-ghost:active {
+  transform: scale(0.98);
+}
+
+/* ---------------- Footer Bar ---------------- */
+.footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.footer-track-name {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #cdd6df;
+}
+
+.footer-hints {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* ---------------- Touch Controls ---------------- */
+.touch-controls {
+  display: none;
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.touch-cluster {
+  display: flex;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.touch-btn {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: rgba(18, 24, 30, 0.72);
+  color: #ffffff;
+  font-size: 1.2rem;
+  font-weight: 800;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.touch-btn.gas {
+  border-color: rgba(56, 211, 159, 0.65);
+  background: rgba(20, 74, 58, 0.72);
+}
+
+.touch-btn.nitro {
+  border-color: rgba(46, 196, 241, 0.75);
+  background: rgba(16, 62, 84, 0.75);
+}
+
+.touch-btn.active {
+  transform: scale(0.92);
+  filter: brightness(1.25);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .touch-controls {
+    display: flex;
+  }
+
+  .footer-hints {
+    display: none;
+  }
+}
+
+@media (max-width: 780px) {
+  .game-shell {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .hud {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+
+  .brand-title {
+    font-size: 0.88rem;
+  }
+
+  .hud-stats {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .stat-pill {
+    padding: 4px 8px;
+    font-size: 0.78rem;
+  }
+
+  .nitro-track {
+    width: 54px;
+  }
+}

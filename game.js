@@ -1,0 +1,1544 @@
+/* ============================================================================
+   Monster Truck Maze — Modular 2D HTML5 Canvas Game
+   Architecture:
+     1. CONFIG        — Dimensions, physics tuning, palette, storage keys
+     2. LEVELS        — Handcrafted 16x10 maze definitions (easy to extend!)
+     3. AudioManager  — Procedural Web Audio sound effects (zero external assets)
+     4. InputManager  — Keyboard & touch input state
+     5. ParticlePool  — Dust, mud splashes, nitro flames, wood splinters, confetti
+     6. Maze          — Grid parser, offscreen terrain cache, tile queries
+     7. MonsterTruck  — Top-down 2D physics, collision sliding, detailed renderer
+     8. GameEngine    — Loop, state machine, HUD sync, persistence, DPR scaling
+   ============================================================================ */
+
+(() => {
+  'use strict';
+
+  /* --------------------------------------------------------------------------
+     1. CONFIG
+     -------------------------------------------------------------------------- */
+  const CONFIG = {
+    logicalWidth: 960,
+    logicalHeight: 600,
+    cols: 16,
+    rows: 10,
+    tileSize: 60, // 16 * 60 = 960, 10 * 60 = 600
+    maxDt: 0.05,
+    storageKey: 'monster_truck_maze_records_v1',
+
+    truck: {
+      radius: 15,         // Circular hitbox radius for snag-free maze driving
+      accel: 460,         // Forward acceleration (px/s^2)
+      reverseAccel: 300,  // Reverse/brake acceleration (px/s^2)
+      maxSpeed: 235,      // Normal top speed (px/s)
+      maxReverse: 115,    // Reverse top speed (px/s)
+      boostSpeed: 375,    // Nitro / boost pad top speed (px/s)
+      boostAccel: 760,    // Acceleration while nitro active
+      mudFactor: 0.48,    // Speed multiplier in mud pits
+      turnRate: 3.15,     // Base steering speed (rad/s)
+      drag: 2.35,         // Longitudinal friction
+      lateralGrip: 7.4,   // Sideways tire grip (lower = driftier)
+      wallBounce: 0.25,   // Soft rebound off arena walls
+      nitroMax: 100,
+      nitroDrain: 38,     // Per second while boosting
+      nitroRegen: 9,      // Passive recharge per second
+      nitroStarBonus: 32, // Bonus nitro from picking up a star
+      padImpulse: 340,    // Launch speed from chevron boost pad
+    },
+
+    palette: {
+      dirtBase: '#9e7447',
+      dirtLight: '#b38654',
+      dirtDark: '#866037',
+      wallTop: '#363f4a',
+      wallEdge: '#232a32',
+      stripeA: '#e63946',
+      stripeB: '#f1f5f9',
+      mudBase: '#4f3520',
+      mudHighlight: '#6b492d',
+      star: '#ffd166',
+      starGlow: '#ff9f1c',
+      boost: '#2ec4f1',
+      crate: '#c98e48',
+      crateDark: '#855622',
+      truckBody: '#ff4f17',
+      truckAccent: '#ffd166',
+    },
+  };
+
+  /* --------------------------------------------------------------------------
+     2. LEVELS (16 columns x 10 rows)
+     Legend:
+       # = Stadium barrier wall
+       . = Dirt track
+       S = Start position
+       F = Finish arch
+       * = Collectible star
+       M = Mud pit (slows truck, splashes mud)
+       B = Boost pad (launches forward, refills nitro)
+       C = Crushable wooden crate (smash through it!)
+     -------------------------------------------------------------------------- */
+  const LEVELS = [
+    {
+      name: 'Level 1 · Rookie Track',
+      startAngle: 0,
+      grid: [
+        '################',
+        '#S...*..#...*..#',
+        '#.###.#.#.####.#',
+        '#...#.#C..#..#.#',
+        '###.#.###.#.##.#',
+        '#...#...#.#.B..#',
+        '#.#####.#.####.#',
+        '#.*..M..#....#.#',
+        '#.######..##..F#',
+        '################',
+      ],
+    },
+    {
+      name: 'Level 2 · Mud Bog Canyon',
+      startAngle: 0,
+      grid: [
+        '################',
+        '#S..M......C..*#',
+        '###.##.#.#####.#',
+        '#...#..#...#...#',
+        '#.###.####.#.###',
+        '#.#.*..#.B.#...#',
+        '#.#.#.##.#.###.#',
+        '#...#.#M...#...#',
+        '#.###.#.##.*..F#',
+        '################',
+      ],
+    },
+    {
+      name: 'Level 3 · Monster Gauntlet',
+      startAngle: Math.PI / 2,
+      grid: [
+        '################',
+        '#S#...*..#...*.#',
+        '#.#.####.#.###.#',
+        '#.#.C..#.#.#M#.#',
+        '#.####.#.#.#.#.#',
+        '#...B..#C..#...#',
+        '###.##.#####.#.#',
+        '#..M.#...*...#.#',
+        '#.#..###.###..F#',
+        '################',
+      ],
+    },
+  ];
+
+  /* --------------------------------------------------------------------------
+     3. AudioManager — Procedural Web Audio Synthesizer
+     -------------------------------------------------------------------------- */
+  class AudioManager {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.engineOsc = null;
+      this.engineGain = null;
+    }
+
+    unlock() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this._setupEngine();
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    _setupEngine() {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.value = 46;
+
+      filter.type = 'lowpass';
+      filter.frequency.value = 170;
+
+      gain.gain.value = 0;
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start();
+
+      this.engineOsc = osc;
+      this.engineGain = gain;
+    }
+
+    setMuted(flag) {
+      this.muted = flag;
+      if (this.muted && this.engineGain && this.ctx) {
+        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+      }
+    }
+
+    updateEngine(speedRatio, isBoosting, active) {
+      if (!this.ctx || !this.engineOsc || !this.engineGain) return;
+      const now = this.ctx.currentTime;
+      if (!active || this.muted) {
+        this.engineGain.gain.setTargetAtTime(0, now, 0.06);
+        return;
+      }
+      const targetFreq = 44 + speedRatio * 58 + (isBoosting ? 24 : 0);
+      const targetGain = 0.018 + speedRatio * 0.028 + (isBoosting ? 0.016 : 0);
+      this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.05);
+      this.engineGain.gain.setTargetAtTime(targetGain, now, 0.05);
+    }
+
+    playStar() {
+      this._toneSequence([660, 880, 1174], 0.065, 'triangle', 0.09);
+    }
+
+    playBoostPad() {
+      this._sweep(220, 620, 0.19, 'sawtooth', 0.06);
+    }
+
+    playCrateSmash() {
+      this._noiseBurst(0.11, 0.11, 700);
+      this._sweep(150, 55, 0.11, 'square', 0.07);
+    }
+
+    playWallThud(intensity) {
+      const vol = Math.min(0.12, 0.03 + intensity * 0.08);
+      this._sweep(110, 42, 0.09, 'triangle', vol);
+    }
+
+    playFinish() {
+      this._toneSequence([523, 659, 784, 1046], 0.11, 'triangle', 0.11);
+    }
+
+    _sweep(fromHz, toHz, duration, type, volume) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(fromHz, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, toHz), now + duration);
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    _toneSequence(notes, step, type, volume) {
+      if (this.muted || !this.ctx) return;
+      const start = this.ctx.currentTime;
+      notes.forEach((hz, i) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        const t = start + i * step;
+        osc.type = type;
+        osc.frequency.setValueAtTime(hz, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(volume, t + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + step * 1.45);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + step * 1.6);
+      });
+    }
+
+    _noiseBurst(duration, volume, filterHz) {
+      if (this.muted || !this.ctx) return;
+      const sampleCount = Math.floor(this.ctx.sampleRate * duration);
+      const buffer = this.ctx.createBuffer(1, sampleCount, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const source = this.ctx.createBufferSource();
+      source.buffer = buffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = filterHz;
+
+      const gain = this.ctx.createGain();
+      const now = this.ctx.currentTime;
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      source.start(now);
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     4. InputManager — Unified Keyboard & Touch Controls
+     -------------------------------------------------------------------------- */
+  class InputManager {
+    constructor() {
+      this.keys = new Set();
+      this.touch = {
+        up: false,
+        down: false,
+        left: false,
+        right: false,
+        boost: false,
+      };
+      this.onAction = null; // Callback for discrete shortcuts (restart, pause, mute, confirm)
+      this._bindKeyboard();
+      this._bindTouch();
+    }
+
+    _bindKeyboard() {
+      const preventList = new Set([
+        'ArrowUp',
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
+        'Space',
+      ]);
+
+      window.addEventListener('keydown', (e) => {
+        if (preventList.has(e.code)) e.preventDefault();
+        const isFirstPress = !this.keys.has(e.code);
+        this.keys.add(e.code);
+
+        if (isFirstPress && this.onAction) {
+          if (e.code === 'KeyR') this.onAction('restart');
+          else if (e.code === 'KeyP' || e.code === 'Escape') this.onAction('pause');
+          else if (e.code === 'KeyM') this.onAction('mute');
+          else if (e.code === 'Enter') this.onAction('confirm');
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        this.keys.delete(e.code);
+      });
+
+      window.addEventListener('blur', () => {
+        this.keys.clear();
+        Object.keys(this.touch).forEach((k) => {
+          this.touch[k] = false;
+        });
+      });
+    }
+
+    _bindTouch() {
+      const container = document.getElementById('touchControls');
+      if (!container) return;
+
+      container.querySelectorAll('[data-control]').forEach((btn) => {
+        const control = btn.dataset.control;
+        const press = (e) => {
+          e.preventDefault();
+          this.touch[control] = true;
+          btn.classList.add('active');
+        };
+        const release = (e) => {
+          e.preventDefault();
+          this.touch[control] = false;
+          btn.classList.remove('active');
+        };
+        btn.addEventListener('pointerdown', press);
+        btn.addEventListener('pointerup', release);
+        btn.addEventListener('pointerleave', release);
+        btn.addEventListener('pointercancel', release);
+      });
+    }
+
+    getState() {
+      return {
+        up: this.keys.has('ArrowUp') || this.keys.has('KeyW') || this.touch.up,
+        down: this.keys.has('ArrowDown') || this.keys.has('KeyS') || this.touch.down,
+        left: this.keys.has('ArrowLeft') || this.keys.has('KeyA') || this.touch.left,
+        right: this.keys.has('ArrowRight') || this.keys.has('KeyD') || this.touch.right,
+        boost:
+          this.keys.has('Space') ||
+          this.keys.has('ShiftLeft') ||
+          this.keys.has('ShiftRight') ||
+          this.touch.boost,
+      };
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     5. ParticleSystem — Lightweight Visual Juice
+     -------------------------------------------------------------------------- */
+  class ParticleSystem {
+    constructor() {
+      this.items = [];
+    }
+
+    clear() {
+      this.items.length = 0;
+    }
+
+    spawn(opts) {
+      this.items.push({
+        x: opts.x,
+        y: opts.y,
+        vx: opts.vx || 0,
+        vy: opts.vy || 0,
+        size: opts.size || 4,
+        grow: opts.grow || 0,
+        life: opts.life || 0.4,
+        maxLife: opts.life || 0.4,
+        color: opts.color || '#d2b48c',
+        drag: opts.drag ?? 3,
+        shape: opts.shape || 'circle',
+        angle: Math.random() * Math.PI * 2,
+        spin: opts.spin || 0,
+      });
+      if (this.items.length > 260) {
+        this.items.splice(0, this.items.length - 260);
+      }
+    }
+
+    burstDust(x, y, angle, count, color) {
+      for (let i = 0; i < count; i++) {
+        const spread = angle + Math.PI + (Math.random() - 0.5) * 1.1;
+        const speed = 25 + Math.random() * 65;
+        this.spawn({
+          x,
+          y,
+          vx: Math.cos(spread) * speed,
+          vy: Math.sin(spread) * speed,
+          size: 3 + Math.random() * 4,
+          grow: 9,
+          life: 0.28 + Math.random() * 0.24,
+          color,
+          drag: 4,
+        });
+      }
+    }
+
+    burstNitro(x, y, angle) {
+      for (let i = 0; i < 2; i++) {
+        const spread = angle + Math.PI + (Math.random() - 0.5) * 0.45;
+        const speed = 90 + Math.random() * 90;
+        this.spawn({
+          x,
+          y,
+          vx: Math.cos(spread) * speed,
+          vy: Math.sin(spread) * speed,
+          size: 4 + Math.random() * 3.5,
+          grow: -8,
+          life: 0.16 + Math.random() * 0.12,
+          color: Math.random() < 0.5 ? '#2ec4f1' : '#ffe66d',
+          drag: 2,
+        });
+      }
+    }
+
+    burstStar(x, y) {
+      for (let i = 0; i < 16; i++) {
+        const a = (Math.PI * 2 * i) / 16 + Math.random() * 0.2;
+        const spd = 65 + Math.random() * 115;
+        this.spawn({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          size: 3 + Math.random() * 3.5,
+          life: 0.4 + Math.random() * 0.28,
+          color: i % 2 === 0 ? '#ffd166' : '#ffffff',
+          drag: 3.5,
+          shape: 'rect',
+          spin: (Math.random() - 0.5) * 12,
+        });
+      }
+    }
+
+    burstCrate(x, y) {
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 60 + Math.random() * 145;
+        this.spawn({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          size: 5 + Math.random() * 5,
+          life: 0.35 + Math.random() * 0.35,
+          color: i % 3 === 0 ? '#855622' : '#d2974d',
+          drag: 4.5,
+          shape: 'rect',
+          spin: (Math.random() - 0.5) * 15,
+        });
+      }
+    }
+
+    burstConfetti(x, y) {
+      const colors = ['#ffd166', '#ff4f17', '#2ec4f1', '#38d39f', '#ffffff'];
+      for (let i = 0; i < 48; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 80 + Math.random() * 210;
+        this.spawn({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          size: 5 + Math.random() * 4,
+          life: 0.9 + Math.random() * 0.65,
+          color: colors[i % colors.length],
+          drag: 2.2,
+          shape: 'rect',
+          spin: (Math.random() - 0.5) * 14,
+        });
+      }
+    }
+
+    update(dt) {
+      for (let i = this.items.length - 1; i >= 0; i--) {
+        const p = this.items[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.items.splice(i, 1);
+          continue;
+        }
+        const damp = Math.max(0, 1 - p.drag * dt);
+        p.vx *= damp;
+        p.vy *= damp;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.size = Math.max(0.5, p.size + p.grow * dt);
+        p.angle += p.spin * dt;
+      }
+    }
+
+    draw(ctx) {
+      for (const p of this.items) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        if (p.shape === 'rect') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+          ctx.fillRect(-p.size * 0.5, -p.size * 0.35, p.size, p.size * 0.7);
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     6. Maze — Level Loader & Offscreen Cached Arena Renderer
+     -------------------------------------------------------------------------- */
+  class Maze {
+    constructor(levelData) {
+      this.name = levelData.name;
+      this.startAngle = levelData.startAngle || 0;
+      this.rows = CONFIG.rows;
+      this.cols = CONFIG.cols;
+      this.ts = CONFIG.tileSize;
+      this.tiles = [];
+      this.stars = [];
+      this.crates = [];
+      this.boostPads = [];
+      this.mudPits = [];
+      this.start = { x: this.ts * 1.5, y: this.ts * 1.5 };
+      this.finish = { col: this.cols - 2, row: this.rows - 2, x: 0, y: 0 };
+
+      this._parse(levelData.grid);
+      this.staticCanvas = document.createElement('canvas');
+      this.staticCanvas.width = CONFIG.logicalWidth;
+      this.staticCanvas.height = CONFIG.logicalHeight;
+      this._bakeStaticLayer();
+    }
+
+    _parse(grid) {
+      for (let r = 0; r < this.rows; r++) {
+        const row = [];
+        const line = grid[r];
+        for (let c = 0; c < this.cols; c++) {
+          const ch = line[c] || '#';
+          const cx = c * this.ts + this.ts * 0.5;
+          const cy = r * this.ts + this.ts * 0.5;
+          row.push(ch);
+
+          if (ch === 'S') {
+            this.start = { x: cx, y: cy };
+          } else if (ch === 'F') {
+            this.finish = { col: c, row: r, x: cx, y: cy };
+          } else if (ch === '*') {
+            this.stars.push({ x: cx, y: cy, collected: false, phase: c * 0.9 + r * 0.5 });
+          } else if (ch === 'C') {
+            this.crates.push({ col: c, row: r, x: cx, y: cy, broken: false });
+          } else if (ch === 'B') {
+            this.boostPads.push({ col: c, row: r, x: cx, y: cy, cooldown: 0 });
+          } else if (ch === 'M') {
+            this.mudPits.push({ col: c, row: r, x: cx, y: cy });
+          }
+        }
+        this.tiles.push(row);
+      }
+    }
+
+    isWall(col, row) {
+      if (col < 0 || row < 0 || col >= this.cols || row >= this.rows) return true;
+      return this.tiles[row][col] === '#';
+    }
+
+    isMudAt(x, y) {
+      const col = Math.floor(x / this.ts);
+      const row = Math.floor(y / this.ts);
+      if (col < 0 || row < 0 || col >= this.cols || row >= this.rows) return false;
+      return this.tiles[row][col] === 'M';
+    }
+
+    _bakeStaticLayer() {
+      const ctx = this.staticCanvas.getContext('2d');
+      const ts = this.ts;
+      const p = CONFIG.palette;
+
+      // 1. Dirt base fill with subtle checkerboard variation
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const x = c * ts;
+          const y = r * ts;
+          ctx.fillStyle = (r + c) % 2 === 0 ? p.dirtBase : '#966d42';
+          ctx.fillRect(x, y, ts, ts);
+        }
+      }
+
+      // 2. Deterministic dirt pebbles & tire-track grain
+      let seed = 1337;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+      for (let i = 0; i < 650; i++) {
+        const px = rand() * CONFIG.logicalWidth;
+        const py = rand() * CONFIG.logicalHeight;
+        const rad = 1 + rand() * 2.4;
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 224, 180, 0.14)' : 'rgba(65, 42, 20, 0.18)';
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 3. Mud pits
+      for (const m of this.mudPits) {
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.fillStyle = p.mudBase;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, ts * 0.48, ts * 0.42, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(-10, 8, ts * 0.28, ts * 0.24, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(12, -9, ts * 0.24, ts * 0.2, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mud glossy ripples
+        ctx.fillStyle = p.mudHighlight;
+        ctx.beginPath();
+        ctx.ellipse(-8, -8, 12, 5, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(10, 10, 9, 4, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 4. Start pad stencil
+      ctx.save();
+      ctx.translate(this.start.x, this.start.y);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(-22, -22, 44, 44);
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('START', 0, 26);
+      ctx.restore();
+
+      // 5. Cast grounded shadows beneath wall tiles first
+      ctx.fillStyle = 'rgba(22, 16, 10, 0.42)';
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          if (this.tiles[r][c] === '#') {
+            ctx.fillRect(c * ts + 6, r * ts + 8, ts, ts);
+          }
+        }
+      }
+
+      // 6. Raised stadium barrier walls with red/white safety curbs
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          if (this.tiles[r][c] !== '#') continue;
+          const x = c * ts;
+          const y = r * ts;
+
+          // Outer dark rim
+          ctx.fillStyle = p.wallEdge;
+          ctx.fillRect(x, y, ts, ts);
+
+          // Inner concrete top
+          const pad = 4;
+          ctx.fillStyle = p.wallTop;
+          ctx.fillRect(x + pad, y + pad, ts - pad * 2, ts - pad * 2);
+
+          // Subtle bevel highlight
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.fillRect(x + pad, y + pad, ts - pad * 2, 5);
+          ctx.fillRect(x + pad, y + pad, 4, ts - pad * 2);
+
+          // Hazard striping along inner exposed edges facing track
+          const drawEdgeStripe = (side) => {
+            const count = 4;
+            const seg = (ts - pad * 2) / count;
+            for (let i = 0; i < count; i++) {
+              ctx.fillStyle = i % 2 === 0 ? p.stripeA : p.stripeB;
+              if (side === 'top') ctx.fillRect(x + pad + i * seg, y, seg, 4);
+              if (side === 'bottom') ctx.fillRect(x + pad + i * seg, y + ts - 4, seg, 4);
+              if (side === 'left') ctx.fillRect(x, y + pad + i * seg, 4, seg);
+              if (side === 'right') ctx.fillRect(x + ts - 4, y + pad + i * seg, 4, seg);
+            }
+          };
+
+          if (r > 0 && this.tiles[r - 1][c] !== '#') drawEdgeStripe('top');
+          if (r < this.rows - 1 && this.tiles[r + 1][c] !== '#') drawEdgeStripe('bottom');
+          if (c > 0 && this.tiles[r][c - 1] !== '#') drawEdgeStripe('left');
+          if (c < this.cols - 1 && this.tiles[r][c + 1] !== '#') drawEdgeStripe('right');
+
+          // Small concrete center bolt detail
+          ctx.fillStyle = 'rgba(15, 20, 26, 0.4)';
+          ctx.fillRect(x + ts / 2 - 2, y + ts / 2 - 2, 4, 4);
+        }
+      }
+    }
+
+    drawStatic(ctx) {
+      ctx.drawImage(this.staticCanvas, 0, 0);
+    }
+
+    drawDynamic(ctx, time) {
+      // Boost pads (animated glowing chevrons)
+      for (const pad of this.boostPads) {
+        const pulse = 0.55 + Math.sin(time * 7) * 0.35;
+        ctx.save();
+        ctx.translate(pad.x, pad.y);
+        ctx.fillStyle = 'rgba(16, 42, 58, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(-22, -22, 44, 44, 8);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(46, 196, 241, ${pulse})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Three animated chevrons
+        for (let i = -1; i <= 1; i++) {
+          const offset = ((time * 36 + (i + 1) * 11) % 33) - 16.5;
+          ctx.strokeStyle = `rgba(130, 232, 255, ${0.4 + pulse * 0.55})`;
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(offset - 6, -9);
+          ctx.lineTo(offset + 4, 0);
+          ctx.lineTo(offset - 6, 9);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Checkered finish arch tile
+      this._drawFinish(ctx, time);
+
+      // Crushable wooden crates
+      for (const crate of this.crates) {
+        if (crate.broken) continue;
+        ctx.save();
+        ctx.translate(crate.x, crate.y);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+        ctx.fillRect(-16, -14, 36, 36);
+
+        ctx.fillStyle = CONFIG.palette.crate;
+        ctx.fillRect(-17, -17, 34, 34);
+        ctx.strokeStyle = CONFIG.palette.crateDark;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(-15, -15, 30, 30);
+
+        // Diagonal plank brace
+        ctx.beginPath();
+        ctx.moveTo(-13, -13);
+        ctx.lineTo(13, 13);
+        ctx.moveTo(13, -13);
+        ctx.lineTo(-13, 13);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Collectible stars
+      for (const star of this.stars) {
+        if (star.collected) continue;
+        const bob = Math.sin(time * 4 + star.phase) * 3;
+        const scale = 1 + Math.sin(time * 5 + star.phase) * 0.08;
+        ctx.save();
+        ctx.translate(star.x, star.y + bob);
+        ctx.scale(scale, scale);
+
+        // Soft aura
+        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+        grad.addColorStop(0, 'rgba(255, 209, 102, 0.65)');
+        grad.addColorStop(1, 'rgba(255, 159, 28, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 5-point star shape
+        ctx.rotate(Math.sin(time * 2 + star.phase) * 0.18);
+        this._drawStarPath(ctx, 0, 0, 5, 13, 6);
+        ctx.fillStyle = CONFIG.palette.star;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fff8dc';
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    _drawFinish(ctx, time) {
+      const f = this.finish;
+      const ts = this.ts;
+      const x0 = f.x - ts * 0.48;
+      const y0 = f.y - ts * 0.48;
+      const cells = 6;
+      const cw = (ts * 0.96) / cells;
+
+      ctx.save();
+      for (let r = 0; r < cells; r++) {
+        for (let c = 0; c < cells; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#f8fafc' : '#141920';
+          ctx.fillRect(x0 + c * cw, y0 + r * cw, cw + 0.5, cw + 0.5);
+        }
+      }
+      const glow = 0.6 + Math.sin(time * 6) * 0.35;
+      ctx.strokeStyle = `rgba(255, 209, 102, ${glow})`;
+      ctx.lineWidth = 3.5;
+      ctx.strokeRect(x0, y0, ts * 0.96, ts * 0.96);
+      ctx.restore();
+    }
+
+    _drawStarPath(ctx, cx, cy, spikes, outerR, innerR) {
+      let rot = (Math.PI / 2) * 3;
+      const step = Math.PI / spikes;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - outerR);
+      for (let i = 0; i < spikes; i++) {
+        ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
+        rot += step;
+        ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
+        rot += step;
+      }
+      ctx.closePath();
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     7. MonsterTruck — Top-Down Physics, Collision Sliding & Rendering
+     -------------------------------------------------------------------------- */
+  class MonsterTruck {
+    constructor(x, y, angle) {
+      this.reset(x, y, angle);
+    }
+
+    reset(x, y, angle = 0) {
+      this.x = x;
+      this.y = y;
+      this.vx = 0;
+      this.vy = 0;
+      this.angle = angle;
+      this.steerVisual = 0;
+      this.wheelSpin = 0;
+      this.nitro = CONFIG.truck.nitroMax;
+      this.boosting = false;
+      this.inMud = false;
+      this.dustTimer = 0;
+      this.bouncePulse = 0;
+    }
+
+    update(dt, input, maze, particles, audio, onShake) {
+      const cfg = CONFIG.truck;
+      this.inMud = maze.isMudAt(this.x, this.y);
+
+      const throttle = (input.up ? 1 : 0) - (input.down ? 1 : 0);
+      const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      this.steerVisual += (steer * 0.45 - this.steerVisual) * Math.min(1, dt * 14);
+
+      // Nitro state
+      this.boosting = Boolean(input.boost && this.nitro > 1 && throttle >= 0);
+      if (this.boosting) {
+        this.nitro = Math.max(0, this.nitro - cfg.nitroDrain * dt);
+      } else {
+        this.nitro = Math.min(cfg.nitroMax, this.nitro + cfg.nitroRegen * dt);
+      }
+
+      // Forward & right unit vectors
+      const fx = Math.cos(this.angle);
+      const fy = Math.sin(this.angle);
+      const rx = -fy;
+      const ry = fx;
+
+      let forwardVel = this.vx * fx + this.vy * fy;
+      let lateralVel = this.vx * rx + this.vy * ry;
+
+      // Acceleration
+      if (throttle > 0 || this.boosting) {
+        const accel = this.boosting ? cfg.boostAccel : cfg.accel;
+        forwardVel += accel * (this.boosting ? 1 : throttle) * dt;
+      } else if (throttle < 0) {
+        forwardVel += cfg.reverseAccel * throttle * dt;
+      }
+
+      // Drag & mud resistance
+      const dragFactor = this.inMud ? cfg.drag * 2.1 : cfg.drag;
+      if (throttle === 0 && !this.boosting) {
+        forwardVel *= Math.max(0, 1 - dragFactor * dt);
+      } else {
+        forwardVel *= Math.max(0, 1 - dragFactor * 0.35 * dt);
+      }
+
+      // Clamp speed
+      const mudMult = this.inMud ? cfg.mudFactor : 1;
+      const maxFwd = (this.boosting ? cfg.boostSpeed : cfg.maxSpeed) * mudMult;
+      const maxRev = cfg.maxReverse * mudMult;
+      forwardVel = Math.max(-maxRev, Math.min(maxFwd, forwardVel));
+
+      // Smooth steering (scales naturally with speed; works nicely in tight maze corners)
+      const speedAbs = Math.abs(forwardVel);
+      const steerAuthority = Math.min(1, 0.32 + speedAbs / 120);
+      const reverseDir = forwardVel < -12 ? -1 : 1;
+      this.angle += steer * cfg.turnRate * steerAuthority * reverseDir * dt;
+
+      // Lateral tire grip (reduces sideways sliding)
+      const grip = this.inMud ? cfg.lateralGrip * 0.68 : cfg.lateralGrip;
+      lateralVel *= Math.max(0, 1 - grip * dt);
+
+      // Recombine world velocity
+      const nfx = Math.cos(this.angle);
+      const nfy = Math.sin(this.angle);
+      const nrx = -nfy;
+      const nry = nfx;
+      this.vx = nfx * forwardVel + nrx * lateralVel;
+      this.vy = nfy * forwardVel + nry * lateralVel;
+
+      // Integrate position
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.wheelSpin += forwardVel * dt * 0.14;
+      this.bouncePulse = Math.max(0, this.bouncePulse - dt * 4);
+
+      // Resolve wall collisions (circle vs tile grid for smooth sliding)
+      const wallImpact = this._resolveWallCollisions(maze);
+      if (wallImpact > 75) {
+        audio.playWallThud(wallImpact / 260);
+        onShake(Math.min(5, wallImpact / 60));
+        this.bouncePulse = 0.25;
+      }
+
+      // Dust / Mud / Nitro particles
+      this.dustTimer -= dt;
+      if (this.dustTimer <= 0 && (speedAbs > 32 || this.boosting)) {
+        const rearX = this.x - nfx * 16;
+        const rearY = this.y - nfy * 16;
+        if (this.boosting) {
+          particles.burstNitro(rearX - nrx * 6, rearY - nry * 6, this.angle);
+          particles.burstNitro(rearX + nrx * 6, rearY + nry * 6, this.angle);
+        }
+        const dirtColor = this.inMud ? '#4e331e' : 'rgba(218, 186, 142, 0.72)';
+        particles.burstDust(rearX + nrx * 12, rearY + nry * 12, this.angle, 1, dirtColor);
+        particles.burstDust(rearX - nrx * 12, rearY - nry * 12, this.angle, 1, dirtColor);
+        this.dustTimer = this.boosting ? 0.032 : 0.055;
+      }
+
+      return speedAbs / cfg.boostSpeed;
+    }
+
+    _resolveWallCollisions(maze) {
+      const r = CONFIG.truck.radius;
+      const ts = maze.ts;
+      const minC = Math.floor((this.x - r) / ts) - 1;
+      const maxC = Math.floor((this.x + r) / ts) + 1;
+      const minR = Math.floor((this.y - r) / ts) - 1;
+      const maxR = Math.floor((this.y + r) / ts) + 1;
+      let maxImpact = 0;
+
+      for (let row = minR; row <= maxR; row++) {
+        for (let col = minC; col <= maxC; col++) {
+          if (!maze.isWall(col, row)) continue;
+
+          const rx = col * ts;
+          const ry = row * ts;
+          const closestX = Math.max(rx, Math.min(this.x, rx + ts));
+          const closestY = Math.max(ry, Math.min(this.y, ry + ts));
+          const dx = this.x - closestX;
+          const dy = this.y - closestY;
+          const distSq = dx * dx + dy * dy;
+
+          if (distSq < r * r) {
+            const dist = Math.sqrt(distSq);
+            let nx = 0;
+            let ny = 0;
+            let overlap = 0;
+
+            if (dist > 0.0001) {
+              nx = dx / dist;
+              ny = dy / dist;
+              overlap = r - dist;
+            } else {
+              // Fallback if center is strictly inside a tile
+              const toLeft = Math.abs(this.x - rx);
+              const toRight = Math.abs(rx + ts - this.x);
+              const toTop = Math.abs(this.y - ry);
+              const toBottom = Math.abs(ry + ts - this.y);
+              const minD = Math.min(toLeft, toRight, toTop, toBottom);
+              if (minD === toLeft) nx = -1;
+              else if (minD === toRight) nx = 1;
+              else if (minD === toTop) ny = -1;
+              else ny = 1;
+              overlap = r;
+            }
+
+            this.x += nx * overlap;
+            this.y += ny * overlap;
+
+            const vn = this.vx * nx + this.vy * ny;
+            if (vn < 0) {
+              maxImpact = Math.max(maxImpact, -vn);
+              const bounce = 1 + CONFIG.truck.wallBounce;
+              this.vx -= bounce * vn * nx;
+              this.vy -= bounce * vn * ny;
+            }
+          }
+        }
+      }
+      return maxImpact;
+    }
+
+    draw(ctx) {
+      ctx.save();
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.angle);
+
+      const scale = 1 + this.bouncePulse * 0.16;
+      ctx.scale(scale, scale);
+
+      // Grounded shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+      ctx.beginPath();
+      ctx.roundRect(-21, -17, 46, 38, 8);
+      ctx.fill();
+
+      // Oversized monster truck wheels
+      const wheelOffsets = [
+        { x: 12, y: -15, steer: this.steerVisual },
+        { x: 12, y: 15, steer: this.steerVisual },
+        { x: -12, y: -15, steer: 0 },
+        { x: -12, y: 15, steer: 0 },
+      ];
+      for (const w of wheelOffsets) {
+        ctx.save();
+        ctx.translate(w.x, w.y);
+        ctx.rotate(w.steer);
+        ctx.fillStyle = '#181c22';
+        ctx.beginPath();
+        ctx.roundRect(-8, -5.5, 16, 11, 3);
+        ctx.fill();
+        // Tire tread notches
+        ctx.strokeStyle = '#363d47';
+        ctx.lineWidth = 1.6;
+        const treadShift = ((this.wheelSpin % 5) + 5) % 5;
+        for (let tx = -6 + treadShift * 0.8; tx <= 6; tx += 4) {
+          ctx.beginPath();
+          ctx.moveTo(tx, -5);
+          ctx.lineTo(tx, 5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Steel chassis bumper
+      ctx.fillStyle = '#2d3748';
+      ctx.beginPath();
+      ctx.roundRect(-21, -10, 42, 20, 4);
+      ctx.fill();
+
+      // Raised body shell (bold off-road red-orange)
+      ctx.fillStyle = CONFIG.palette.truckBody;
+      ctx.beginPath();
+      ctx.roundRect(-18, -11.5, 36, 23, 5);
+      ctx.fill();
+      ctx.strokeStyle = '#7c1f07';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      // Racing stripe
+      ctx.fillStyle = CONFIG.palette.truckAccent;
+      ctx.fillRect(-17, -3.5, 34, 7);
+
+      // Windshield / cab glass
+      ctx.fillStyle = '#9be8ff';
+      ctx.beginPath();
+      ctx.roundRect(1, -8.5, 8, 17, 2);
+      ctx.fill();
+
+      // Cab roof & roll bar
+      ctx.fillStyle = '#1f262e';
+      ctx.beginPath();
+      ctx.roundRect(-12, -8.5, 13, 17, 3);
+      ctx.fill();
+
+      // Roof light bar
+      ctx.fillStyle = '#fff5b8';
+      ctx.fillRect(-1, -7, 2.5, 14);
+
+      // Headlights + subtle glow beams
+      ctx.fillStyle = '#fff8c4';
+      ctx.fillRect(16, -9, 3, 5);
+      ctx.fillRect(16, 4, 3, 5);
+
+      // Dual exhaust stacks
+      ctx.fillStyle = '#9aa5b1';
+      ctx.beginPath();
+      ctx.arc(-15, -7, 2.5, 0, Math.PI * 2);
+      ctx.arc(-15, 7, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Nitro glow ring when boosting
+      if (this.boosting) {
+        ctx.strokeStyle = 'rgba(46, 196, 241, 0.85)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-21, -8);
+        ctx.lineTo(-29, -5);
+        ctx.moveTo(-21, 8);
+        ctx.lineTo(-29, 5);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /* --------------------------------------------------------------------------
+     8. GameEngine — Main Loop, State Machine, UI Sync & Storage
+     -------------------------------------------------------------------------- */
+  class GameEngine {
+    constructor() {
+      this.canvas = document.getElementById('gameCanvas');
+      this.ctx = this.canvas.getContext('2d');
+      this.audio = new AudioManager();
+      this.input = new InputManager();
+      this.particles = new ParticleSystem();
+
+      this.state = 'TITLE'; // TITLE | PLAYING | PAUSED | LEVEL_CLEAR | VICTORY
+      this.levelIndex = 0;
+      this.maze = null;
+      this.truck = null;
+
+      this.levelTime = 0;
+      this.totalTime = 0;
+      this.totalStars = 0;
+      this.starsCollected = 0;
+      this.clockTime = 0;
+      this.shakeMag = 0;
+      this.lastFrame = 0;
+
+      this.records = this._loadRecords();
+      this._cacheUI();
+      this._bindUI();
+      this._setupResize();
+
+      this.loadLevel(0, false);
+      this._setOverlay('TITLE');
+      this._syncHUD();
+
+      this.input.onAction = (action) => this._handleShortcut(action);
+
+      requestAnimationFrame((t) => {
+        this.lastFrame = t;
+        this._loop(t);
+      });
+    }
+
+    _cacheUI() {
+      this.ui = {
+        level: document.getElementById('hudLevel'),
+        timer: document.getElementById('hudTimer'),
+        stars: document.getElementById('hudStars'),
+        nitro: document.getElementById('hudNitro'),
+        trackName: document.getElementById('hudTrackName'),
+        iconSoundOn: document.getElementById('iconSoundOn'),
+        iconSoundOff: document.getElementById('iconSoundOff'),
+        overlayTitle: document.getElementById('overlayTitle'),
+        overlayPause: document.getElementById('overlayPause'),
+        overlayClear: document.getElementById('overlayLevelClear'),
+        overlayVictory: document.getElementById('overlayVictory'),
+        clearSubtitle: document.getElementById('clearSubtitle'),
+        clearTime: document.getElementById('clearTime'),
+        clearBest: document.getElementById('clearBest'),
+        clearStars: document.getElementById('clearStars'),
+        victoryTime: document.getElementById('victoryTime'),
+        victoryStars: document.getElementById('victoryStars'),
+      };
+    }
+
+    _bindUI() {
+      const bind = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', fn);
+      };
+
+      bind('btnPlay', () => {
+        this.audio.unlock();
+        this.totalTime = 0;
+        this.totalStars = 0;
+        this.loadLevel(0, true);
+      });
+      bind('btnMute', () => this.toggleMute());
+      bind('btnRestart', () => {
+        if (this.state === 'PLAYING' || this.state === 'PAUSED') {
+          this.loadLevel(this.levelIndex, true);
+        }
+      });
+      bind('btnPause', () => this.togglePause());
+      bind('btnResume', () => this.resume());
+      bind('btnPauseRestart', () => this.loadLevel(this.levelIndex, true));
+      bind('btnPauseTitle', () => {
+        this.state = 'TITLE';
+        this.loadLevel(0, false);
+        this._setOverlay('TITLE');
+      });
+      bind('btnNextLevel', () => {
+        if (this.levelIndex + 1 < LEVELS.length) {
+          this.loadLevel(this.levelIndex + 1, true);
+        }
+      });
+      bind('btnClearReplay', () => this.loadLevel(this.levelIndex, true));
+      bind('btnPlayAgain', () => {
+        this.totalTime = 0;
+        this.totalStars = 0;
+        this.loadLevel(0, true);
+      });
+    }
+
+    _setupResize() {
+      const applyScale = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        this.canvas.width = CONFIG.logicalWidth * dpr;
+        this.canvas.height = CONFIG.logicalHeight * dpr;
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      applyScale();
+      window.addEventListener('resize', applyScale);
+    }
+
+    _loadRecords() {
+      try {
+        const raw = localStorage.getItem(CONFIG.storageKey);
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    }
+
+    _saveRecords() {
+      try {
+        localStorage.setItem(CONFIG.storageKey, JSON.stringify(this.records));
+      } catch {
+        // Ignore storage errors in restricted browsing contexts
+      }
+    }
+
+    _handleShortcut(action) {
+      if (action === 'mute') {
+        this.toggleMute();
+      } else if (action === 'restart') {
+        if (this.state === 'PLAYING' || this.state === 'PAUSED' || this.state === 'LEVEL_CLEAR') {
+          this.loadLevel(this.levelIndex, true);
+        }
+      } else if (action === 'pause') {
+        if (this.state === 'PLAYING') this.pause();
+        else if (this.state === 'PAUSED') this.resume();
+      } else if (action === 'confirm') {
+        if (this.state === 'TITLE') {
+          this.audio.unlock();
+          this.totalTime = 0;
+          this.totalStars = 0;
+          this.loadLevel(0, true);
+        } else if (this.state === 'LEVEL_CLEAR') {
+          if (this.levelIndex + 1 < LEVELS.length) this.loadLevel(this.levelIndex + 1, true);
+        } else if (this.state === 'VICTORY') {
+          this.totalTime = 0;
+          this.totalStars = 0;
+          this.loadLevel(0, true);
+        }
+      }
+    }
+
+    toggleMute() {
+      this.audio.unlock();
+      const nextMuted = !this.audio.muted;
+      this.audio.setMuted(nextMuted);
+      this.ui.iconSoundOn.classList.toggle('hidden', nextMuted);
+      this.ui.iconSoundOff.classList.toggle('hidden', !nextMuted);
+    }
+
+    pause() {
+      if (this.state !== 'PLAYING') return;
+      this.state = 'PAUSED';
+      this.audio.updateEngine(0, false, false);
+      this._setOverlay('PAUSED');
+    }
+
+    resume() {
+      if (this.state !== 'PAUSED') return;
+      this.state = 'PLAYING';
+      this._setOverlay(null);
+    }
+
+    togglePause() {
+      if (this.state === 'PLAYING') this.pause();
+      else if (this.state === 'PAUSED') this.resume();
+    }
+
+    loadLevel(index, startPlaying) {
+      this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+      this.maze = new Maze(LEVELS[this.levelIndex]);
+      this.truck = new MonsterTruck(
+        this.maze.start.x,
+        this.maze.start.y,
+        this.maze.startAngle
+      );
+      this.particles.clear();
+      this.levelTime = 0;
+      this.starsCollected = 0;
+      this.shakeMag = 0;
+
+      if (startPlaying) {
+        this.audio.unlock();
+        this.state = 'PLAYING';
+        this._setOverlay(null);
+      }
+      this._syncHUD();
+    }
+
+    _setOverlay(which) {
+      this.ui.overlayTitle.classList.toggle('hidden', which !== 'TITLE');
+      this.ui.overlayPause.classList.toggle('hidden', which !== 'PAUSED');
+      this.ui.overlayClear.classList.toggle('hidden', which !== 'LEVEL_CLEAR');
+      this.ui.overlayVictory.classList.toggle('hidden', which !== 'VICTORY');
+    }
+
+    _formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      const whole = Math.floor(s);
+      const tenths = Math.floor((s - whole) * 10);
+      return `${String(m).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${tenths}`;
+    }
+
+    _syncHUD() {
+      const totalLevelStars = this.maze.stars.length;
+      this.ui.level.textContent = `${this.levelIndex + 1} / ${LEVELS.length}`;
+      this.ui.timer.textContent = this._formatTime(this.levelTime);
+      this.ui.stars.textContent = `${this.starsCollected} / ${totalLevelStars}`;
+      this.ui.trackName.textContent = this.maze.name;
+
+      const nitroPct = Math.round((this.truck.nitro / CONFIG.truck.nitroMax) * 100);
+      this.ui.nitro.style.width = `${nitroPct}%`;
+      this.ui.nitro.classList.toggle('low', nitroPct < 25);
+    }
+
+    _checkInteractions(dt) {
+      const tx = this.truck.x;
+      const ty = this.truck.y;
+      const r = CONFIG.truck.radius;
+
+      // Collectible stars
+      for (const star of this.maze.stars) {
+        if (star.collected) continue;
+        const dist = Math.hypot(tx - star.x, ty - star.y);
+        if (dist < r + 15) {
+          star.collected = true;
+          this.starsCollected += 1;
+          this.truck.nitro = Math.min(
+            CONFIG.truck.nitroMax,
+            this.truck.nitro + CONFIG.truck.nitroStarBonus
+          );
+          this.particles.burstStar(star.x, star.y);
+          this.audio.playStar();
+        }
+      }
+
+      // Crushable crates (smash straight through with slight punchy slowdown + shake!)
+      for (const crate of this.maze.crates) {
+        if (crate.broken) continue;
+        const dist = Math.hypot(tx - crate.x, ty - crate.y);
+        if (dist < r + 17) {
+          crate.broken = true;
+          this.truck.vx *= 0.82;
+          this.truck.vy *= 0.82;
+          this.shakeMag = Math.max(this.shakeMag, 6);
+          this.particles.burstCrate(crate.x, crate.y);
+          this.audio.playCrateSmash();
+        }
+      }
+
+      // Boost pads
+      for (const pad of this.maze.boostPads) {
+        if (pad.cooldown > 0) pad.cooldown -= dt;
+        const dist = Math.hypot(tx - pad.x, ty - pad.y);
+        if (dist < r + 14 && pad.cooldown <= 0) {
+          pad.cooldown = 0.55;
+          const fx = Math.cos(this.truck.angle);
+          const fy = Math.sin(this.truck.angle);
+          this.truck.vx = fx * CONFIG.truck.padImpulse;
+          this.truck.vy = fy * CONFIG.truck.padImpulse;
+          this.truck.nitro = Math.min(CONFIG.truck.nitroMax, this.truck.nitro + 35);
+          this.particles.burstNitro(pad.x, pad.y, this.truck.angle);
+          this.audio.playBoostPad();
+          this.shakeMag = Math.max(this.shakeMag, 3.5);
+        }
+      }
+
+      // Check finish tile
+      const distFinish = Math.hypot(tx - this.maze.finish.x, ty - this.maze.finish.y);
+      if (distFinish < r + 14) {
+        this._completeLevel();
+      }
+    }
+
+    _completeLevel() {
+      this.audio.playFinish();
+      this.audio.updateEngine(0, false, false);
+      this.particles.burstConfetti(this.maze.finish.x, this.maze.finish.y);
+
+      const levelKey = `lvl_${this.levelIndex}`;
+      const prevBest = this.records[levelKey];
+      if (prevBest === undefined || this.levelTime < prevBest) {
+        this.records[levelKey] = this.levelTime;
+        this._saveRecords();
+      }
+      const bestTime = this.records[levelKey];
+
+      this.totalTime += this.levelTime;
+      this.totalStars += this.starsCollected;
+
+      if (this.levelIndex + 1 < LEVELS.length) {
+        this.state = 'LEVEL_CLEAR';
+        this.ui.clearSubtitle.textContent = `STAGE ${this.levelIndex + 1} CLEARED`;
+        this.ui.clearTime.textContent = this._formatTime(this.levelTime);
+        this.ui.clearBest.textContent = this._formatTime(bestTime);
+        this.ui.clearStars.textContent = `${this.starsCollected} / ${this.maze.stars.length}`;
+        this._setOverlay('LEVEL_CLEAR');
+      } else {
+        const allStars = LEVELS.reduce(
+          (sum, lvl) => sum + lvl.grid.join('').split('*').length - 1,
+          0
+        );
+        this.state = 'VICTORY';
+        this.ui.victoryTime.textContent = this._formatTime(this.totalTime);
+        this.ui.victoryStars.textContent = `${this.totalStars} / ${allStars}`;
+        this._setOverlay('VICTORY');
+      }
+    }
+
+    _update(dt) {
+      this.clockTime += dt;
+      this.shakeMag = Math.max(0, this.shakeMag - dt * 18);
+
+      if (this.state === 'PLAYING') {
+        this.levelTime += dt;
+        const inputState = this.input.getState();
+        const speedRatio = this.truck.update(
+          dt,
+          inputState,
+          this.maze,
+          this.particles,
+          this.audio,
+          (amount) => {
+            this.shakeMag = Math.max(this.shakeMag, amount);
+          }
+        );
+        this.audio.updateEngine(speedRatio, this.truck.boosting, true);
+        this._checkInteractions(dt);
+        this.particles.update(dt);
+        this._syncHUD();
+      } else {
+        this.audio.updateEngine(0, false, false);
+        // Keep confetti and star idle animations alive on overlays
+        this.particles.update(dt);
+      }
+    }
+
+    _render() {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.clearRect(0, 0, CONFIG.logicalWidth, CONFIG.logicalHeight);
+
+      if (this.shakeMag > 0.1) {
+        const sx = (Math.random() - 0.5) * this.shakeMag * 2;
+        const sy = (Math.random() - 0.5) * this.shakeMag * 2;
+        ctx.translate(sx, sy);
+      }
+
+      this.maze.drawStatic(ctx);
+      this.maze.drawDynamic(ctx, this.clockTime);
+      this.particles.draw(ctx);
+      this.truck.draw(ctx);
+
+      // Subtle stadium spotlight vignette for atmosphere
+      const vignette = ctx.createRadialGradient(
+        CONFIG.logicalWidth * 0.5,
+        CONFIG.logicalHeight * 0.5,
+        CONFIG.logicalWidth * 0.3,
+        CONFIG.logicalWidth * 0.5,
+        CONFIG.logicalHeight * 0.5,
+        CONFIG.logicalWidth * 0.62
+      );
+      vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vignette.addColorStop(1, 'rgba(8, 10, 14, 0.36)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, CONFIG.logicalWidth, CONFIG.logicalHeight);
+
+      ctx.restore();
+    }
+
+    _loop(timestamp) {
+      const dt = Math.min(CONFIG.maxDt, Math.max(0, (timestamp - this.lastFrame) / 1000));
+      this.lastFrame = timestamp;
+
+      this._update(dt);
+      this._render();
+
+      requestAnimationFrame((t) => this._loop(t));
+    }
+  }
+
+  // Boot the game once DOM is ready
+  window.addEventListener('DOMContentLoaded', () => {
+    window.monsterTruckMaze = new GameEngine();
+  });
+})();
