@@ -112,7 +112,7 @@
         '###.##.#.#####.#',
         '#o..#..#.T.K..P#',
         '#.###.####.#.###',
-        '#.#.*..#.B.#.K.#',
+        '#.#.*..#.B.X.K.#',
         '#.#.#.##.#.###.#',
         '#..K#.#M..C#=.H#',
         '#.###.#.##.*..F#',
@@ -678,6 +678,8 @@
             this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'rock', radius: 15, hp: 3, maxHp: 3, slowdown: 0.62, shake: 10, hitCooldown: 0, broken: false });
           } else if (ch === 'L') {
             this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'barrier', radius: 14, hp: 1, maxHp: 1, slowdown: 0.92, shake: 3.5, hitCooldown: 0, broken: false });
+          } else if (ch === 'X') {
+            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'steel', radius: 18, hp: 4, maxHp: 4, slowdown: 0.5, shake: 12, hitCooldown: 0, broken: false });
           } else if (ch === 'B') {
             this.boostPads.push({ col: c, row: r, x: cx, y: cy, cooldown: 0 });
           } else if (ch === 'M') {
@@ -959,6 +961,35 @@
           ctx.beginPath();
           ctx.roundRect(-24, -24, 48, 48, 6);
           ctx.fill();
+        } else if (obs.type === 'steel') {
+          // Grounded shadow
+          ctx.fillStyle = 'rgba(20, 28, 36, 0.35)';
+          ctx.beginPath();
+          ctx.roundRect(-18, -14, 40, 34, 5);
+          ctx.fill();
+
+          // Reinforced heavy steel barrier with yellow/black hazard stripes
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2.8;
+          ctx.beginPath();
+          ctx.roundRect(-19, -15, 38, 30, 5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffd23f';
+          ctx.fillRect(-15, -5, 30, 10);
+          ctx.fillStyle = '#1e2530';
+          ctx.fillRect(-9, -5, 6, 10);
+          ctx.fillRect(3, -5, 6, 10);
+
+          // Heavy corner rivets
+          ctx.fillStyle = '#e2e8f0';
+          for (const [rx, ry] of [[-14, -10], [14, -10], [-14, 10], [14, 10]]) {
+            ctx.beginPath();
+            ctx.arc(rx, ry, 2, 0, Math.PI * 2);
+            ctx.fill();
+          }
         } else {
           const shake = br.state === 'cracking' ? (Math.sin(time * 40) * 2.5) : 0;
           ctx.translate(shake, 0);
@@ -1271,7 +1302,7 @@
           }
         }
 
-        // Visible crack overlay on damaged obstacles
+        // Visible crack overlay & mini durability pips on damaged obstacles
         if (obs.hp < obs.maxHp) {
           ctx.strokeStyle = '#1e2530';
           ctx.lineWidth = 2.2;
@@ -1282,6 +1313,15 @@
           ctx.moveTo(0, -1);
           ctx.lineTo(8, 3);
           ctx.stroke();
+
+          // Tiny durability pip bar showing remaining HP
+          const bw = obs.maxHp * 7;
+          ctx.fillStyle = 'rgba(30, 37, 48, 0.8)';
+          ctx.fillRect(-bw * 0.5 - 1, -24, bw + 2, 6);
+          for (let i = 0; i < obs.maxHp; i++) {
+            ctx.fillStyle = i < obs.hp ? '#4ade80' : '#475569';
+            ctx.fillRect(-bw * 0.5 + i * 7 + 1, -23, 5, 4);
+          }
         }
         ctx.restore();
       }
@@ -1557,7 +1597,7 @@
               nx = dx / dist;
               ny = dy / dist;
               overlap = r - dist;
-            } else {
+        } else {
               // Fallback if center is strictly inside a tile
               const toLeft = Math.abs(this.x - rx);
               const toRight = Math.abs(rx + ts - this.x);
@@ -2148,7 +2188,7 @@
               obs.type === 'rock' ? 'CRUSH!' : (damage >= 3 ? 'SMASH!' : 'POW!'),
               obs.type === 'rock' ? '#ffe066' : '#ffffff'
             );
-          } else {
+        } else {
             // Partial impact: crack obstacle and push truck back slightly
             const nx = dist > 0.001 ? dx / dist : 1;
             const ny = dist > 0.001 ? dy / dist : 0;
