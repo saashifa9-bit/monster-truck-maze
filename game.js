@@ -47,22 +47,26 @@
     },
 
     palette: {
-      dirtBase: '#9e7447',
-      dirtLight: '#b38654',
-      dirtDark: '#866037',
-      wallTop: '#363f4a',
-      wallEdge: '#232a32',
-      stripeA: '#e63946',
-      stripeB: '#f1f5f9',
-      mudBase: '#4f3520',
-      mudHighlight: '#6b492d',
-      star: '#ffd166',
+      ink: '#1e2530',
+      grassLight: '#6ad94e',
+      grassDark: '#4bb83b',
+      dirtBase: '#f2ba6b',
+      dirtLight: '#f8cc85',
+      dirtDark: '#d99848',
+      wallTop: '#5ad149',
+      wallSide: '#3ca333',
+      wallEdge: '#1e2530',
+      stripeA: '#ff4b3e',
+      stripeB: '#fffdf7',
+      mudBase: '#7c4d2b',
+      mudHighlight: '#a56e43',
+      star: '#ffd23f',
       starGlow: '#ff9f1c',
       boost: '#2ec4f1',
-      crate: '#c98e48',
-      crateDark: '#855622',
-      truckBody: '#ff4f17',
-      truckAccent: '#ffd166',
+      crate: '#e09a48',
+      crateDark: '#8c531c',
+      truckBody: '#ff4433',
+      truckAccent: '#ffe047',
     },
   };
 
@@ -604,54 +608,57 @@
       const ts = this.ts;
       const p = CONFIG.palette;
 
-      // 1. Dirt base fill with subtle checkerboard variation
+      // 1. Warm sunny cartoon dirt track with soft alternating tiles
       for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
           const x = c * ts;
           const y = r * ts;
-          ctx.fillStyle = (r + c) % 2 === 0 ? p.dirtBase : '#966d42';
+          ctx.fillStyle = (r + c) % 2 === 0 ? p.dirtBase : '#e8ac5c';
           ctx.fillRect(x, y, ts, ts);
         }
       }
 
-      // 2. Deterministic dirt pebbles & tire-track grain
+      // 2. Cartoon dirt pebbles & sandy highlights
       let seed = 1337;
       const rand = () => {
         seed = (seed * 16807) % 2147483647;
         return (seed - 1) / 2147483646;
       };
-      for (let i = 0; i < 650; i++) {
+      for (let i = 0; i < 420; i++) {
         const px = rand() * CONFIG.logicalWidth;
         const py = rand() * CONFIG.logicalHeight;
-        const rad = 1 + rand() * 2.4;
-        ctx.fillStyle = rand() > 0.5 ? 'rgba(255, 224, 180, 0.14)' : 'rgba(65, 42, 20, 0.18)';
+        const rad = 1.5 + rand() * 3.2;
+        ctx.fillStyle = rand() > 0.45 ? 'rgba(255, 245, 210, 0.35)' : 'rgba(168, 108, 42, 0.22)';
         ctx.beginPath();
         ctx.arc(px, py, rad, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // 3. Mud pits
+      // 3. Glossy cartoon mud puddles with dark ink outlines
       for (const m of this.mudPits) {
         ctx.save();
         ctx.translate(m.x, m.y);
         ctx.fillStyle = p.mudBase;
+        ctx.strokeStyle = p.ink;
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.ellipse(0, 0, ts * 0.48, ts * 0.42, 0.25, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, ts * 0.44, ts * 0.38, 0.22, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
+
         ctx.beginPath();
-        ctx.ellipse(-10, 8, ts * 0.28, ts * 0.24, -0.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.ellipse(12, -9, ts * 0.24, ts * 0.2, 0.4, 0, Math.PI * 2);
+        ctx.ellipse(-10, 8, ts * 0.24, ts * 0.2, -0.3, 0, Math.PI * 2);
         ctx.fill();
 
-        // Mud glossy ripples
+        // Glossy highlights & bubbles
         ctx.fillStyle = p.mudHighlight;
         ctx.beginPath();
-        ctx.ellipse(-8, -8, 12, 5, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(-8, -8, 11, 4.5, -0.35, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = 'rgba(255, 245, 225, 0.5)';
         ctx.beginPath();
-        ctx.ellipse(10, 10, 9, 4, 0.2, 0, Math.PI * 2);
+        ctx.arc(-12, -10, 3, 0, Math.PI * 2);
+        ctx.arc(12, 8, 2.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -659,59 +666,88 @@
       // 4. Start pad stencil
       ctx.save();
       ctx.translate(this.start.x, this.start.y);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 3;
       ctx.setLineDash([7, 5]);
-      ctx.strokeRect(-22, -22, 44, 44);
+      ctx.beginPath();
+      ctx.roundRect(-22, -22, 44, 44, 8);
+      ctx.fill();
+      ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.fillStyle = p.ink;
+      ctx.font = '900 9px "Trebuchet MS", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('START', 0, 26);
+      ctx.fillText('GO!', 0, 22);
       ctx.restore();
 
-      // 5. Cast grounded shadows beneath wall tiles first
-      ctx.fillStyle = 'rgba(22, 16, 10, 0.42)';
+      // 5. Soft cartoon drop shadows under maze hedges/barriers
+      ctx.fillStyle = 'rgba(30, 37, 48, 0.25)';
       for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
           if (this.tiles[r][c] === '#') {
-            ctx.fillRect(c * ts + 6, r * ts + 8, ts, ts);
+            ctx.beginPath();
+            ctx.roundRect(c * ts + 4, r * ts + 7, ts, ts, 12);
+            ctx.fill();
           }
         }
       }
 
-      // 6. Raised stadium barrier walls with red/white safety curbs
+      // 6. Chunky cartoon grassy maze walls with red/white racing curbs
       for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
           if (this.tiles[r][c] !== '#') continue;
           const x = c * ts;
           const y = r * ts;
 
-          // Outer dark rim
+          // Dark ink outline base
           ctx.fillStyle = p.wallEdge;
-          ctx.fillRect(x, y, ts, ts);
+          ctx.beginPath();
+          ctx.roundRect(x + 1, y + 1, ts - 2, ts - 2, 10);
+          ctx.fill();
 
-          // Inner concrete top
-          const pad = 4;
+          // Deeper green shrub side
+          ctx.fillStyle = p.wallSide;
+          ctx.beginPath();
+          ctx.roundRect(x + 4, y + 4, ts - 8, ts - 8, 8);
+          ctx.fill();
+
+          // Bright sunny grass top
           ctx.fillStyle = p.wallTop;
-          ctx.fillRect(x + pad, y + pad, ts - pad * 2, ts - pad * 2);
+          ctx.beginPath();
+          ctx.roundRect(x + 4, y + 4, ts - 8, ts - 14, 7);
+          ctx.fill();
 
-          // Subtle bevel highlight
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-          ctx.fillRect(x + pad, y + pad, ts - pad * 2, 5);
-          ctx.fillRect(x + pad, y + pad, 4, ts - pad * 2);
+          // Glossy highlight dot cluster
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+          ctx.beginPath();
+          ctx.arc(x + 16, y + 15, 5, 0, Math.PI * 2);
+          ctx.arc(x + 28, y + 13, 3.2, 0, Math.PI * 2);
+          ctx.fill();
 
-          // Hazard striping along inner exposed edges facing track
+          // Cute cartoon flower or racing tire stripe accent
+          if ((r + c) % 3 === 0) {
+            ctx.fillStyle = (r * 3 + c) % 2 === 0 ? '#ffe066' : '#ff6b6b';
+            ctx.beginPath();
+            ctx.arc(x + 42, y + 32, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fffdf7';
+            ctx.beginPath();
+            ctx.arc(x + 42, y + 32, 1.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Bright red/white racing curb bumper along exposed edges
           const drawEdgeStripe = (side) => {
             const count = 4;
-            const seg = (ts - pad * 2) / count;
+            const seg = (ts - 12) / count;
             for (let i = 0; i < count; i++) {
               ctx.fillStyle = i % 2 === 0 ? p.stripeA : p.stripeB;
-              if (side === 'top') ctx.fillRect(x + pad + i * seg, y, seg, 4);
-              if (side === 'bottom') ctx.fillRect(x + pad + i * seg, y + ts - 4, seg, 4);
-              if (side === 'left') ctx.fillRect(x, y + pad + i * seg, 4, seg);
-              if (side === 'right') ctx.fillRect(x + ts - 4, y + pad + i * seg, 4, seg);
+              if (side === 'top') ctx.fillRect(x + 6 + i * seg, y + 2, seg, 5);
+              if (side === 'bottom') ctx.fillRect(x + 6 + i * seg, y + ts - 7, seg, 5);
+              if (side === 'left') ctx.fillRect(x + 2, y + 6 + i * seg, 5, seg);
+              if (side === 'right') ctx.fillRect(x + ts - 7, y + 6 + i * seg, 5, seg);
             }
           };
 
@@ -719,10 +755,6 @@
           if (r < this.rows - 1 && this.tiles[r + 1][c] !== '#') drawEdgeStripe('bottom');
           if (c > 0 && this.tiles[r][c - 1] !== '#') drawEdgeStripe('left');
           if (c < this.cols - 1 && this.tiles[r][c + 1] !== '#') drawEdgeStripe('right');
-
-          // Small concrete center bolt detail
-          ctx.fillStyle = 'rgba(15, 20, 26, 0.4)';
-          ctx.fillRect(x + ts / 2 - 2, y + ts / 2 - 2, 4, 4);
         }
       }
     }
@@ -1244,10 +1276,14 @@
     }
 
     _setupResize() {
+      this.viewW = window.innerWidth;
+      this.viewH = window.innerHeight;
       const applyScale = () => {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        this.canvas.width = CONFIG.logicalWidth * dpr;
-        this.canvas.height = CONFIG.logicalHeight * dpr;
+        this.viewW = window.innerWidth;
+        this.viewH = window.innerHeight;
+        this.canvas.width = Math.max(1, Math.floor(this.viewW * dpr));
+        this.canvas.height = Math.max(1, Math.floor(this.viewH * dpr));
         this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       };
       applyScale();
@@ -1493,10 +1529,100 @@
       }
     }
 
+    _drawCartoonBackdrop(ctx, w, h, time) {
+      // Sunny cartoon meadow base
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, Math.min(w, h) * 0.12, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+      grad.addColorStop(0, '#7ce85a');
+      grad.addColorStop(0.65, '#52c43f');
+      grad.addColorStop(1, '#349830');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Playful diagonal sunlit grass stripes
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      const stripeW = 54;
+      for (let x = -h; x < w + h; x += stripeW * 2) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + stripeW, 0);
+        ctx.lineTo(x + stripeW - h * 0.35, h);
+        ctx.lineTo(x - h * 0.35, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Decorative cartoon pine trees & bunting around the edges
+      const sway = Math.sin(time * 2.2) * 3;
+      const trees = [
+        [w * 0.05, h * 0.18, 22], [w * 0.07, h * 0.42, 26], [w * 0.04, h * 0.72, 24],
+        [w * 0.94, h * 0.22, 25], [w * 0.96, h * 0.5, 22], [w * 0.93, h * 0.78, 26],
+      ];
+      for (const [tx, ty, tr] of trees) {
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.fillStyle = 'rgba(22, 60, 20, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(5, 8, tr, tr * 0.75, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#2d8a32';
+        ctx.strokeStyle = '#1e2530';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(sway * 0.4, 0, tr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#5ee053';
+        ctx.beginPath();
+        ctx.arc(-tr * 0.25 + sway * 0.6, -tr * 0.22, tr * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     _render() {
       const ctx = this.ctx;
+      const vw = this.viewW || CONFIG.logicalWidth;
+      const vh = this.viewH || CONFIG.logicalHeight;
+
       ctx.save();
-      ctx.clearRect(0, 0, CONFIG.logicalWidth, CONFIG.logicalHeight);
+      this._drawCartoonBackdrop(ctx, vw, vh, this.clockTime);
+
+      // Fit maze cleanly inside viewport with breathing room for floating HUD
+      const padX = 28;
+      const padTop = 74;
+      const padBottom = 38;
+      const availW = Math.max(240, vw - padX * 2);
+      const availH = Math.max(180, vh - padTop - padBottom);
+      const scale = Math.min(availW / CONFIG.logicalWidth, availH / CONFIG.logicalHeight);
+      const drawW = CONFIG.logicalWidth * scale;
+      const drawH = CONFIG.logicalHeight * scale;
+      const ox = (vw - drawW) * 0.5;
+      const oy = padTop + (availH - drawH) * 0.5;
+
+      // Chunky cartoon board frame shadow + bold ink border around the maze arena
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 40, 20, 0.35)';
+      ctx.beginPath();
+      ctx.roundRect(ox - 8 + 6, oy - 8 + 10, drawW + 16, drawH + 16, 20);
+      ctx.fill();
+      ctx.fillStyle = '#ffe066';
+      ctx.strokeStyle = CONFIG.palette.ink;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(ox - 8, oy - 8, drawW + 16, drawH + 16, 18);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Clip & transform into logical 960x600 maze coordinates
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(ox, oy, drawW, drawH, 12);
+      ctx.clip();
+      ctx.translate(ox, oy);
+      ctx.scale(scale, scale);
 
       if (this.shakeMag > 0.1) {
         const sx = (Math.random() - 0.5) * this.shakeMag * 2;
@@ -1509,20 +1635,7 @@
       this.particles.draw(ctx);
       this.truck.draw(ctx);
 
-      // Subtle stadium spotlight vignette for atmosphere
-      const vignette = ctx.createRadialGradient(
-        CONFIG.logicalWidth * 0.5,
-        CONFIG.logicalHeight * 0.5,
-        CONFIG.logicalWidth * 0.3,
-        CONFIG.logicalWidth * 0.5,
-        CONFIG.logicalHeight * 0.5,
-        CONFIG.logicalWidth * 0.62
-      );
-      vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      vignette.addColorStop(1, 'rgba(8, 10, 14, 0.36)');
-      ctx.fillStyle = vignette;
-      ctx.fillRect(0, 0, CONFIG.logicalWidth, CONFIG.logicalHeight);
-
+      ctx.restore();
       ctx.restore();
     }
 
