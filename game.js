@@ -28,22 +28,24 @@
 
     truck: {
       radius: 15,         // Circular hitbox radius for snag-free maze driving
-      accel: 460,         // Forward acceleration (px/s^2)
-      reverseAccel: 300,  // Reverse/brake acceleration (px/s^2)
-      maxSpeed: 235,      // Normal top speed (px/s)
+      accel: 510,         // Strong forward torque (px/s^2)
+      reverseAccel: 320,  // Reverse acceleration (px/s^2)
+      brakeForce: 620,    // Active braking force when reversing direction
+      maxSpeed: 245,      // Normal top speed (px/s)
       maxReverse: 115,    // Reverse top speed (px/s)
-      boostSpeed: 375,    // Nitro / boost pad top speed (px/s)
-      boostAccel: 760,    // Acceleration while nitro active
+      boostSpeed: 385,    // Nitro / boost pad top speed (px/s)
+      boostAccel: 820,    // Acceleration while nitro active
       mudFactor: 0.48,    // Speed multiplier in mud pits
-      turnRate: 3.15,     // Base steering speed (rad/s)
-      drag: 2.35,         // Longitudinal friction
-      lateralGrip: 7.4,   // Sideways tire grip (lower = driftier)
-      wallBounce: 0.25,   // Soft rebound off arena walls
+      turnRate: 2.85,     // Heavy, controllable steering rate (rad/s)
+      steerResponse: 10,  // Steering wheel smoothing (higher = snappier)
+      drag: 1.55,         // Lower rolling friction for weighty momentum
+      lateralGrip: 6.2,   // Tire grip (lower = heavier drift feel)
+      wallBounce: 0.22,   // Heavy rebound off arena walls
       nitroMax: 100,
       nitroDrain: 38,     // Per second while boosting
       nitroRegen: 9,      // Passive recharge per second
       nitroStarBonus: 32, // Bonus nitro from picking up a star
-      padImpulse: 340,    // Launch speed from chevron boost pad
+      padImpulse: 350,    // Launch speed from chevron boost pad
     },
 
     palette: {
@@ -915,8 +917,9 @@
       this.inMud = maze.isMudAt(this.x, this.y);
 
       const throttle = (input.up ? 1 : 0) - (input.down ? 1 : 0);
-      const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-      this.steerVisual += (steer * 0.45 - this.steerVisual) * Math.min(1, dt * 14);
+      // Smooth steering input with slight wheel inertia (feels weighty)
+      const steerTarget = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      this.steerVisual += (steerTarget * 0.48 - this.steerVisual) * Math.min(1, dt * cfg.steerResponse);
 
       // Nitro state
       this.boosting = Boolean(input.boost && this.nitro > 1 && throttle >= 0);
@@ -935,20 +938,24 @@
       let forwardVel = this.vx * fx + this.vy * fy;
       let lateralVel = this.vx * rx + this.vy * ry;
 
-      // Acceleration
-      if (throttle > 0 || this.boosting) {
-        const accel = this.boosting ? cfg.boostAccel : cfg.accel;
-        forwardVel += accel * (this.boosting ? 1 : throttle) * dt;
+      // Torque-based acceleration & active braking for heavy momentum feel
+      if (this.boosting) {
+        forwardVel += cfg.boostAccel * dt;
+      } else if (throttle > 0) {
+        // Active brake if currently rolling backward
+        forwardVel += (forwardVel < -10 ? cfg.brakeForce : cfg.accel) * dt;
       } else if (throttle < 0) {
-        forwardVel += cfg.reverseAccel * throttle * dt;
+        // Active brake if currently rolling forward
+        forwardVel -= (forwardVel > 10 ? cfg.brakeForce : cfg.reverseAccel) * dt;
       }
 
-      // Drag & mud resistance
-      const dragFactor = this.inMud ? cfg.drag * 2.1 : cfg.drag;
+      // Rolling friction (low drag keeps momentum gliding naturally)
+      const dragFactor = this.inMud ? cfg.drag * 2.5 : cfg.drag;
       if (throttle === 0 && !this.boosting) {
         forwardVel *= Math.max(0, 1 - dragFactor * dt);
+        if (Math.abs(forwardVel) < 3) forwardVel = 0;
       } else {
-        forwardVel *= Math.max(0, 1 - dragFactor * 0.35 * dt);
+        forwardVel *= Math.max(0, 1 - dragFactor * 0.25 * dt);
       }
 
       // Clamp speed
@@ -957,11 +964,11 @@
       const maxRev = cfg.maxReverse * mudMult;
       forwardVel = Math.max(-maxRev, Math.min(maxFwd, forwardVel));
 
-      // Smooth steering (scales naturally with speed; works nicely in tight maze corners)
+      // Weighty steering (uses smoothed steer angle so turns feel solid)
       const speedAbs = Math.abs(forwardVel);
-      const steerAuthority = Math.min(1, 0.32 + speedAbs / 120);
+      const steerAuthority = Math.min(1, 0.3 + speedAbs / 135);
       const reverseDir = forwardVel < -12 ? -1 : 1;
-      this.angle += steer * cfg.turnRate * steerAuthority * reverseDir * dt;
+      this.angle += (this.steerVisual / 0.48) * cfg.turnRate * steerAuthority * reverseDir * dt;
 
       // Lateral tire grip (reduces sideways sliding)
       const grip = this.inMud ? cfg.lateralGrip * 0.68 : cfg.lateralGrip;
