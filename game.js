@@ -592,11 +592,11 @@
           } else if (ch === '*') {
             this.stars.push({ x: cx, y: cy, collected: false, phase: c * 0.9 + r * 0.5 });
           } else if (ch === 'C') {
-            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'crate', radius: 17, slowdown: 0.82, shake: 6, broken: false });
+            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'crate', radius: 17, hp: 2, maxHp: 2, slowdown: 0.8, shake: 6, hitCooldown: 0, broken: false });
           } else if (ch === 'K') {
-            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'rock', radius: 15, slowdown: 0.65, shake: 9, broken: false });
+            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'rock', radius: 15, hp: 3, maxHp: 3, slowdown: 0.62, shake: 10, hitCooldown: 0, broken: false });
           } else if (ch === 'L') {
-            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'barrier', radius: 14, slowdown: 0.92, shake: 3.5, broken: false });
+            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'barrier', radius: 14, hp: 1, maxHp: 1, slowdown: 0.92, shake: 3.5, hitCooldown: 0, broken: false });
           } else if (ch === 'B') {
             this.boostPads.push({ col: c, row: r, x: cx, y: cy, cooldown: 0 });
           } else if (ch === 'M') {
@@ -934,6 +934,19 @@
             ctx.arc(nx, ny, 1.5, 0, Math.PI * 2);
             ctx.fill();
           }
+        }
+
+        // Visible crack overlay on damaged obstacles
+        if (obs.hp < obs.maxHp) {
+          ctx.strokeStyle = '#1e2530';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-6, -8);
+          ctx.lineTo(0, -1);
+          ctx.lineTo(-4, 7);
+          ctx.moveTo(0, -1);
+          ctx.lineTo(8, 3);
+          ctx.stroke();
         }
         ctx.restore();
       }
@@ -1448,6 +1461,7 @@
       this.starsCollected = 0;
       this.clockTime = 0;
       this.shakeMag = 0;
+      this.popups = [];
       this.lastFrame = 0;
 
       this.records = this._loadRecords();
@@ -1621,6 +1635,7 @@
         this.maze.startAngle
       );
       this.particles.clear();
+      this.popups = [];
       this.levelTime = 0;
       this.starsCollected = 0;
       this.shakeMag = 0;
@@ -1681,17 +1696,45 @@
         }
       }
 
-      // Destructible obstacles (crates, rocks, lightweight barriers)
+      // Destructible obstacles — momentum-based smashing!
       for (const obs of this.maze.crates) {
         if (obs.broken) continue;
-        const dist = Math.hypot(tx - obs.x, ty - obs.y);
-        if (dist < r + obs.radius) {
-          obs.broken = true;
-          this.truck.vx *= obs.slowdown;
-          this.truck.vy *= obs.slowdown;
-          this.shakeMag = Math.max(this.shakeMag, obs.shake);
-          this.particles.burstObstacle(obs.x, obs.y, obs.type);
-          this.audio.playCrateSmash();
+        if (obs.hitCooldown > 0) obs.hitCooldown -= dt;
+        const dx = tx - obs.x;
+        const dy = ty - obs.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < r + obs.radius && obs.hitCooldown <= 0) {
+          const impactSpeed = Math.hypot(this.truck.vx, this.truck.vy);
+          const damage = (this.truck.boosting || impactSpeed >= 240) ? 3 : (impactSpeed >= 130 ? 2 : 1);
+          obs.hp -= damage;
+          obs.hitCooldown = 0.28;
+
+          if (obs.hp <= 0) {
+            obs.broken = true;
+            const speedBonus = Math.min(1.4, Math.max(0.75, impactSpeed / 220));
+            this.truck.vx *= obs.slowdown;
+            this.truck.vy *= obs.slowdown;
+            this.shakeMag = Math.max(this.shakeMag, obs.shake * speedBonus);
+            this.particles.burstObstacle(obs.x, obs.y, obs.type);
+            this.audio.playCrateSmash();
+            this._spawnPopup(
+              obs.x,
+              obs.y - 10,
+              obs.type === 'rock' ? 'CRUSH!' : (damage >= 3 ? 'SMASH!' : 'POW!'),
+              obs.type === 'rock' ? '#ffe066' : '#ffffff'
+            );
+          } else {
+            // Partial impact: crack obstacle and push truck back slightly
+            const nx = dist > 0.001 ? dx / dist : 1;
+            const ny = dist > 0.001 ? dy / dist : 0;
+            this.truck.x = obs.x + nx * (r + obs.radius + 1);
+            this.truck.y = obs.y + ny * (r + obs.radius + 1);
+            this.truck.vx = -this.truck.vx * 0.35;
+            this.truck.vy = -this.truck.vy * 0.35;
+            this.shakeMag = Math.max(this.shakeMag, 4);
+            this.audio.playWallThud(0.6);
+            this._spawnPopup(obs.x, obs.y - 10, 'CRACK!', '#ffb703');
+          }
         }
       }
 
@@ -1754,9 +1797,20 @@
       }
     }
 
+    _spawnPopup(x, y, text, color) {
+      this.popups.push({ x, y, text, color, life: 0.65, maxLife: 0.65 });
+    }
+
     _update(dt) {
       this.clockTime += dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 18);
+
+      for (let i = this.popups.length - 1; i >= 0; i--) {
+        const p = this.popups[i];
+        p.life -= dt;
+        p.y -= 36 * dt;
+        if (p.life <= 0) this.popups.splice(i, 1);
+      }
 
       if (this.state === 'PLAYING') {
         this.levelTime += dt;
@@ -1887,6 +1941,22 @@
       this.maze.drawDynamic(ctx, this.clockTime);
       this.particles.draw(ctx);
       this.truck.draw(ctx);
+
+      // Cartoon floating impact popups (SMASH!, CRUSH!, CRACK!)
+      for (const p of this.popups) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = '900 15px "Trebuchet MS", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 4;
+        ctx.strokeText(p.text, p.x, p.y);
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.text, p.x, p.y);
+        ctx.restore();
+      }
 
       ctx.restore();
       ctx.restore();
