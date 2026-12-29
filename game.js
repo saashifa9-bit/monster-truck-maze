@@ -82,7 +82,9 @@
        * = Collectible star
        M = Mud pit (slows truck, splashes mud)
        B = Boost pad (launches forward, refills nitro)
-       C = Crushable wooden crate (smash through it!)
+       C = Crushable wooden crate (medium smash!)
+       K = Destructible rock / boulder (heavy smash!)
+       L = Lightweight racing barrier (easy smash!)
      -------------------------------------------------------------------------- */
   const LEVELS = [
     {
@@ -90,13 +92,13 @@
       startAngle: 0,
       grid: [
         '################',
-        '#S...*..#...*..#',
+        '#S.L.*..#...*..#',
         '#.###.#.#.####.#',
-        '#...#.#C..#..#.#',
+        '#...#.#C..#..#K#',
         '###.#.###.#.##.#',
-        '#...#...#.#.B..#',
+        '#..K#...#.#.B..#',
         '#.#####.#.####.#',
-        '#.*..M..#....#.#',
+        '#.*..M..#..L.#.#',
         '#.######..##..F#',
         '################',
       ],
@@ -106,13 +108,13 @@
       startAngle: 0,
       grid: [
         '################',
-        '#S..M......C..*#',
+        '#S..M..L...C..*#',
         '###.##.#.#####.#',
         '#...#..#...#...#',
         '#.###.####.#.###',
-        '#.#.*..#.B.#...#',
+        '#.#.*..#.B.#.K.#',
         '#.#.#.##.#.###.#',
-        '#...#.#M...#...#',
+        '#..K#.#M..L#...#',
         '#.###.#.##.*..F#',
         '################',
       ],
@@ -124,11 +126,11 @@
         '################',
         '#S#...*..#...*.#',
         '#.#.####.#.###.#',
-        '#.#.C..#.#.#M#.#',
+        '#L#.C..#.#.#M#.#',
         '#.####.#.#.#.#.#',
-        '#...B..#C..#...#',
+        '#...B..#C..#.K.#',
         '###.##.#####.#.#',
-        '#..M.#...*...#.#',
+        '#..M.#...*..L#.#',
         '#.#..###.###..F#',
         '################',
       ],
@@ -463,21 +465,29 @@
       }
     }
 
-    burstCrate(x, y) {
-      for (let i = 0; i < 14; i++) {
+    burstObstacle(x, y, type) {
+      const palettes = {
+        crate: ['#8c531c', '#e09a48', '#f2bd6d'],
+        rock: ['#475569', '#94a3b8', '#cbd5e1'],
+        barrier: ['#ff5714', '#ffffff', '#1e2530'],
+      };
+      const colors = palettes[type] || palettes.crate;
+      const count = type === 'rock' ? 16 : 13;
+      const spdMax = type === 'rock' ? 130 : 165;
+      for (let i = 0; i < count; i++) {
         const a = Math.random() * Math.PI * 2;
-        const spd = 60 + Math.random() * 145;
+        const spd = 55 + Math.random() * spdMax;
         this.spawn({
           x,
           y,
           vx: Math.cos(a) * spd,
           vy: Math.sin(a) * spd,
-          size: 5 + Math.random() * 5,
+          size: (type === 'rock' ? 6 : 5) + Math.random() * 5,
           life: 0.35 + Math.random() * 0.35,
-          color: i % 3 === 0 ? '#855622' : '#d2974d',
-          drag: 4.5,
-          shape: 'rect',
-          spin: (Math.random() - 0.5) * 15,
+          color: colors[i % colors.length],
+          drag: type === 'rock' ? 5.2 : 4.2,
+          shape: type === 'rock' ? 'circle' : 'rect',
+          spin: (Math.random() - 0.5) * 16,
         });
       }
     }
@@ -582,7 +592,11 @@
           } else if (ch === '*') {
             this.stars.push({ x: cx, y: cy, collected: false, phase: c * 0.9 + r * 0.5 });
           } else if (ch === 'C') {
-            this.crates.push({ col: c, row: r, x: cx, y: cy, broken: false });
+            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'crate', radius: 17, slowdown: 0.82, shake: 6, broken: false });
+          } else if (ch === 'K') {
+            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'rock', radius: 15, slowdown: 0.65, shake: 9, broken: false });
+          } else if (ch === 'L') {
+            this.crates.push({ col: c, row: r, x: cx, y: cy, type: 'barrier', radius: 14, slowdown: 0.92, shake: 3.5, broken: false });
           } else if (ch === 'B') {
             this.boostPads.push({ col: c, row: r, x: cx, y: cy, cooldown: 0 });
           } else if (ch === 'M') {
@@ -814,27 +828,113 @@
       // Checkered finish arch tile
       this._drawFinish(ctx, time);
 
-      // Crushable wooden crates
-      for (const crate of this.crates) {
-        if (crate.broken) continue;
+      // Destructible obstacles (wooden crates, rocks, lightweight barriers)
+      for (const obs of this.crates) {
+        if (obs.broken) continue;
         ctx.save();
-        ctx.translate(crate.x, crate.y);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-        ctx.fillRect(-16, -14, 36, 36);
+        ctx.translate(obs.x, obs.y);
+        const ink = CONFIG.palette.ink;
 
-        ctx.fillStyle = CONFIG.palette.crate;
-        ctx.fillRect(-17, -17, 34, 34);
-        ctx.strokeStyle = CONFIG.palette.crateDark;
-        ctx.lineWidth = 4;
-        ctx.strokeRect(-15, -15, 30, 30);
+        if (obs.type === 'rock') {
+          // Grounded shadow
+          ctx.fillStyle = 'rgba(20, 28, 36, 0.3)';
+          ctx.beginPath();
+          ctx.ellipse(3, 5, 16, 13, 0.15, 0, Math.PI * 2);
+          ctx.fill();
 
-        // Diagonal plank brace
-        ctx.beginPath();
-        ctx.moveTo(-13, -13);
-        ctx.lineTo(13, 13);
-        ctx.moveTo(13, -13);
-        ctx.lineTo(-13, 13);
-        ctx.stroke();
+          // Chunky cartoon boulder body
+          ctx.fillStyle = '#7f8c9a';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(-14, 2);
+          ctx.lineTo(-11, -11);
+          ctx.lineTo(2, -15);
+          ctx.lineTo(13, -9);
+          ctx.lineTo(15, 4);
+          ctx.lineTo(7, 13);
+          ctx.lineTo(-7, 12);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Light top facet & dark lower facet
+          ctx.fillStyle = '#cbd5e1';
+          ctx.beginPath();
+          ctx.moveTo(-9, -8);
+          ctx.lineTo(1, -12);
+          ctx.lineTo(9, -6);
+          ctx.lineTo(1, -1);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#52606d';
+          ctx.beginPath();
+          ctx.moveTo(-6, 9);
+          ctx.lineTo(6, 10);
+          ctx.lineTo(11, 3);
+          ctx.lineTo(1, 2);
+          ctx.closePath();
+          ctx.fill();
+        } else if (obs.type === 'barrier') {
+          // Grounded shadow
+          ctx.fillStyle = 'rgba(20, 28, 36, 0.25)';
+          ctx.beginPath();
+          ctx.roundRect(-19, -5, 40, 14, 4);
+          ctx.fill();
+
+          // Dark rubber feet
+          ctx.fillStyle = '#1e2530';
+          ctx.fillRect(-15, -9, 5, 18);
+          ctx.fillRect(10, -9, 5, 18);
+
+          // Bright orange & white striped lightweight barrier bar
+          ctx.fillStyle = '#ff5714';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.roundRect(-19, -6, 38, 12, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(-11, -4.8, 6, 9.6);
+          ctx.fillRect(5, -4.8, 6, 9.6);
+        } else {
+          // Wooden crate (default)
+          ctx.fillStyle = 'rgba(20, 28, 36, 0.3)';
+          ctx.beginPath();
+          ctx.roundRect(-15, -13, 34, 34, 4);
+          ctx.fill();
+
+          ctx.fillStyle = CONFIG.palette.crate;
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.roundRect(-17, -17, 34, 34, 4);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = CONFIG.palette.crateDark;
+          ctx.lineWidth = 3.5;
+          ctx.strokeRect(-13, -13, 26, 26);
+
+          // Diagonal plank brace
+          ctx.beginPath();
+          ctx.moveTo(-12, -12);
+          ctx.lineTo(12, 12);
+          ctx.moveTo(12, -12);
+          ctx.lineTo(-12, 12);
+          ctx.stroke();
+
+          // Corner nails
+          ctx.fillStyle = '#fff3d6';
+          for (const [nx, ny] of [[-10, -10], [10, -10], [-10, 10], [10, 10]]) {
+            ctx.beginPath();
+            ctx.arc(nx, ny, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
         ctx.restore();
       }
 
@@ -1571,16 +1671,16 @@
         }
       }
 
-      // Crushable crates (smash straight through with slight punchy slowdown + shake!)
-      for (const crate of this.maze.crates) {
-        if (crate.broken) continue;
-        const dist = Math.hypot(tx - crate.x, ty - crate.y);
-        if (dist < r + 17) {
-          crate.broken = true;
-          this.truck.vx *= 0.82;
-          this.truck.vy *= 0.82;
-          this.shakeMag = Math.max(this.shakeMag, 6);
-          this.particles.burstCrate(crate.x, crate.y);
+      // Destructible obstacles (crates, rocks, lightweight barriers)
+      for (const obs of this.maze.crates) {
+        if (obs.broken) continue;
+        const dist = Math.hypot(tx - obs.x, ty - obs.y);
+        if (dist < r + obs.radius) {
+          obs.broken = true;
+          this.truck.vx *= obs.slowdown;
+          this.truck.vy *= obs.slowdown;
+          this.shakeMag = Math.max(this.shakeMag, obs.shake);
+          this.particles.burstObstacle(obs.x, obs.y, obs.type);
           this.audio.playCrateSmash();
         }
       }
