@@ -1069,103 +1069,193 @@
     }
 
     draw(ctx) {
+      const ink = CONFIG.palette.ink;
       ctx.save();
       ctx.translate(this.x, this.y);
       ctx.rotate(this.angle);
 
-      const scale = 1 + this.bouncePulse * 0.16;
+      const scale = 1 + this.bouncePulse * 0.14;
       ctx.scale(scale, scale);
 
-      // Grounded shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+      // 1. Grounded cartoon drop shadow (under oversized tires & lifted chassis)
+      ctx.fillStyle = 'rgba(20, 28, 36, 0.34)';
       ctx.beginPath();
-      ctx.roundRect(-21, -17, 46, 38, 8);
+      ctx.roundRect(-24, -22, 50, 48, 10);
       ctx.fill();
 
-      // Oversized monster truck wheels
+      // 2. Heavy-duty suspension axles connecting the big wheels
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2;
+      ctx.fillRect(9, -19, 6, 38);
+      ctx.strokeRect(9, -19, 6, 38);
+      ctx.fillRect(-15, -19, 6, 38);
+      ctx.strokeRect(-15, -19, 6, 38);
+
+      // 3. Large protruding monster truck tires with visible treads & hubs
       const wheelOffsets = [
-        { x: 12, y: -15, steer: this.steerVisual },
-        { x: 12, y: 15, steer: this.steerVisual },
-        { x: -12, y: -15, steer: 0 },
-        { x: -12, y: 15, steer: 0 },
+        { x: 12, y: -17.5, steer: this.steerVisual },
+        { x: 12, y: 17.5, steer: this.steerVisual },
+        { x: -12, y: -17.5, steer: 0 },
+        { x: -12, y: 17.5, steer: 0 },
       ];
       for (const w of wheelOffsets) {
         ctx.save();
         ctx.translate(w.x, w.y);
         ctx.rotate(w.steer);
-        ctx.fillStyle = '#181c22';
+
+        // Thick outer knobby tire body
+        ctx.fillStyle = '#1f2937';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.roundRect(-8, -5.5, 16, 11, 3);
+        ctx.roundRect(-10, -7, 20, 14, 4);
         ctx.fill();
-        // Tire tread notches
-        ctx.strokeStyle = '#363d47';
-        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Deep animated tire tread lugs
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 2.2;
         const treadShift = ((this.wheelSpin % 5) + 5) % 5;
-        for (let tx = -6 + treadShift * 0.8; tx <= 6; tx += 4) {
+        for (let tx = -7 + treadShift * 0.8; tx <= 7; tx += 4.5) {
           ctx.beginPath();
-          ctx.moveTo(tx, -5);
-          ctx.lineTo(tx, 5);
+          ctx.moveTo(tx, -6);
+          ctx.lineTo(tx, 6);
           ctx.stroke();
         }
+
+        // Visible bright rubber rim lip on outer sidewall
+        ctx.fillStyle = '#ffe047';
+        ctx.fillRect(-4, w.y < 0 ? -6.5 : 4.5, 8, 2);
         ctx.restore();
       }
 
-      // Steel chassis bumper
-      ctx.fillStyle = '#2d3748';
+      // 4. Aggressive front bullbar bumper & rear bumper
+      ctx.fillStyle = '#94a3b8';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.roundRect(-21, -10, 42, 20, 4);
+      ctx.roundRect(18, -12, 6, 24, 3);
       ctx.fill();
-
-      // Raised body shell (bold off-road red-orange)
-      ctx.fillStyle = CONFIG.palette.truckBody;
+      ctx.stroke();
       ctx.beginPath();
-      ctx.roundRect(-18, -11.5, 36, 23, 5);
+      ctx.roundRect(-23, -11, 5, 22, 2.5);
       ctx.fill();
-      ctx.strokeStyle = '#7c1f07';
-      ctx.lineWidth = 1.8;
       ctx.stroke();
 
-      // Racing stripe
+      // 5. Powerful wide monster truck body shell (cherry red + ink outline)
+      ctx.fillStyle = CONFIG.palette.truckBody;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-20, -13, 40, 26, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Side fender flares for extra muscle
+      ctx.fillStyle = '#d62828';
+      ctx.beginPath();
+      ctx.roundRect(4, -14.5, 13, 3, 1.5);
+      ctx.roundRect(4, 11.5, 13, 3, 1.5);
+      ctx.roundRect(-17, -14.5, 12, 3, 1.5);
+      ctx.roundRect(-17, 11.5, 12, 3, 1.5);
+      ctx.fill();
+
+      // Bold sunny yellow twin racing stripes down the center
       ctx.fillStyle = CONFIG.palette.truckAccent;
-      ctx.fillRect(-17, -3.5, 34, 7);
+      ctx.fillRect(-19, -4.5, 38, 9);
+      ctx.fillStyle = '#ff9f1c';
+      ctx.fillRect(-19, -1, 38, 2);
 
-      // Windshield / cab glass
-      ctx.fillStyle = '#9be8ff';
+      // Glossy top-down paint highlight on hood
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
       ctx.beginPath();
-      ctx.roundRect(1, -8.5, 8, 17, 2);
+      ctx.roundRect(6, -10.5, 11, 4, 2);
       ctx.fill();
 
-      // Cab roof & roll bar
-      ctx.fillStyle = '#1f262e';
+      // Raised chrome engine blower / air scoop on the hood
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.roundRect(-12, -8.5, 13, 17, 3);
+      ctx.roundRect(9, -4.2, 7.5, 8.4, 2);
       ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1e2530';
+      ctx.fillRect(14.5, -2.5, 1.8, 5);
+
+      // 6. Truck bed with dark liner & roll-cage bars
+      ctx.fillStyle = '#28313e';
+      ctx.beginPath();
+      ctx.roundRect(-18, -9.5, 9, 19, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-17, -7);
+      ctx.lineTo(-9, -7);
+      ctx.moveTo(-17, 7);
+      ctx.lineTo(-9, 7);
+      ctx.stroke();
+
+      // 7. Tinted cartoon windshield with shiny diagonal reflection
+      ctx.fillStyle = '#56ccf2';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(1, -9.5, 7, 19, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.fillRect(2.2, -7.5, 2, 7);
+
+      // 8. Elevated cab roof with thick outline & bright roof light bar
+      ctx.fillStyle = '#ff5e4d';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-9.5, -9.5, 11.5, 19, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = CONFIG.palette.truckAccent;
+      ctx.fillRect(-8.5, -3.5, 9.5, 7);
 
       // Roof light bar
-      ctx.fillStyle = '#fff5b8';
-      ctx.fillRect(-1, -7, 2.5, 14);
+      ctx.fillStyle = '#fff9c4';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-0.5, -7.5, 3, 15);
+      ctx.strokeRect(-0.5, -7.5, 3, 15);
 
-      // Headlights + subtle glow beams
-      ctx.fillStyle = '#fff8c4';
-      ctx.fillRect(16, -9, 3, 5);
-      ctx.fillRect(16, 4, 3, 5);
+      // 9. Bright headlights & red taillights
+      ctx.fillStyle = '#fff9a6';
+      ctx.fillRect(18, -10, 3, 5);
+      ctx.fillRect(18, 5, 3, 5);
+      ctx.fillStyle = '#ff2a2a';
+      ctx.fillRect(-20.5, -9.5, 2.2, 4.5);
+      ctx.fillRect(-20.5, 5, 2.2, 4.5);
 
-      // Dual exhaust stacks
-      ctx.fillStyle = '#9aa5b1';
+      // 10. Dual chrome exhaust stacks
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(-15, -7, 2.5, 0, Math.PI * 2);
-      ctx.arc(-15, 7, 2.5, 0, Math.PI * 2);
+      ctx.arc(-11, -7.5, 2.6, 0, Math.PI * 2);
+      ctx.arc(-11, 7.5, 2.6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      // Nitro glow ring when boosting
+      // Nitro exhaust glow streaks while boosting
       if (this.boosting) {
-        ctx.strokeStyle = 'rgba(46, 196, 241, 0.85)';
-        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-21, -8);
-        ctx.lineTo(-29, -5);
-        ctx.moveTo(-21, 8);
-        ctx.lineTo(-29, 5);
+        ctx.moveTo(-23, -8);
+        ctx.lineTo(-33, -5);
+        ctx.moveTo(-23, 8);
+        ctx.lineTo(-33, 5);
         ctx.stroke();
       }
 
