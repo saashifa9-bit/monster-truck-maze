@@ -118,6 +118,11 @@
         '#.###.#.##.*..F#',
         '################',
       ],
+      movingWalls: [
+        // Sliding steel gates that smoothly open & close Level 2 pathways
+        { c1: 6, r1: 1, c2: 8, r2: 1, speed: 1.05, phase: 0 },
+        { c1: 12, r1: 3, c2: 14, r2: 3, speed: 0.9, phase: Math.PI * 0.7 },
+      ],
     },
     {
       name: 'Level 3 · Monster Gauntlet',
@@ -565,6 +570,18 @@
       this.crates = [];
       this.boostPads = [];
       this.mudPits = [];
+      this.movingWalls = (levelData.movingWalls || []).map((w) => ({
+        x1: w.c1 * this.ts,
+        y1: w.r1 * this.ts,
+        x2: w.c2 * this.ts,
+        y2: w.r2 * this.ts,
+        w: this.ts - 6,
+        h: this.ts - 6,
+        x: w.c1 * this.ts + 3,
+        y: w.r1 * this.ts + 3,
+        speed: w.speed || 1,
+        phase: w.phase || 0,
+      }));
       this.start = { x: this.ts * 1.5, y: this.ts * 1.5 };
       this.finish = { col: this.cols - 2, row: this.rows - 2, x: 0, y: 0 };
 
@@ -791,6 +808,14 @@
       }
     }
 
+    update(time) {
+      for (const mw of this.movingWalls) {
+        const t = 0.5 + 0.5 * Math.sin(time * mw.speed + mw.phase);
+        mw.x = mw.x1 + (mw.x2 - mw.x1) * t + 3;
+        mw.y = mw.y1 + (mw.y2 - mw.y1) * t + 3;
+      }
+    }
+
     drawStatic(ctx) {
       ctx.drawImage(this.staticCanvas, 0, 0);
     }
@@ -827,6 +852,39 @@
 
       // Checkered finish arch tile
       this._drawFinish(ctx, time);
+
+      // Shifting maze walls (animated purple & yellow cartoon sliding gates)
+      for (const mw of this.movingWalls) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(20, 28, 36, 0.32)';
+        ctx.beginPath();
+        ctx.roundRect(mw.x + 4, mw.y + 6, mw.w, mw.h, 9);
+        ctx.fill();
+
+        ctx.fillStyle = '#7c3aed';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(mw.x, mw.y, mw.w, mw.h, 9);
+        ctx.fill();
+        ctx.stroke();
+
+        // Hazard diagonal stripe bar
+        ctx.fillStyle = '#ffd23f';
+        ctx.fillRect(mw.x + 6, mw.y + mw.h * 0.5 - 6, mw.w - 12, 12);
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(mw.x + 6, mw.y + mw.h * 0.5 - 6, mw.w - 12, 12);
+
+        // Corner bolts
+        ctx.fillStyle = '#e2e8f0';
+        for (const [bx, by] of [[mw.x + 9, mw.y + 9], [mw.x + mw.w - 9, mw.y + 9], [mw.x + 9, mw.y + mw.h - 9], [mw.x + mw.w - 9, mw.y + mw.h - 9]]) {
+          ctx.beginPath();
+          ctx.arc(bx, by, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
 
       // Destructible obstacles (wooden crates, rocks, lightweight barriers)
       for (const obs of this.crates) {
@@ -1245,6 +1303,30 @@
           }
         }
       }
+      // Resolve collisions against animated shifting maze walls
+      for (const mw of maze.movingWalls) {
+        const closestX = Math.max(mw.x, Math.min(this.x, mw.x + mw.w));
+        const closestY = Math.max(mw.y, Math.min(this.y, mw.y + mw.h));
+        const dx = this.x - closestX;
+        const dy = this.y - closestY;
+        const distSq = dx * dx + dy * dy;
+        if (distSq < r * r) {
+          const dist = Math.sqrt(distSq);
+          const nx = dist > 0.0001 ? dx / dist : 0;
+          const ny = dist > 0.0001 ? dy / dist : -1;
+          const overlap = r - dist;
+          this.x += nx * overlap;
+          this.y += ny * overlap;
+          const vn = this.vx * nx + this.vy * ny;
+          if (vn < 0) {
+            maxImpact = Math.max(maxImpact, -vn);
+            const bounce = 1 + CONFIG.truck.wallBounce;
+            this.vx -= bounce * vn * nx;
+            this.vy -= bounce * vn * ny;
+          }
+        }
+      }
+
       // Hard outer arena bounds safety clamp (prevents any tunneling on high-speed boosts)
       const minX = ts + r;
       const maxX = CONFIG.logicalWidth - ts - r;
@@ -1883,6 +1965,7 @@
     _update(dt) {
       this.clockTime += dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 18);
+      if (this.maze) this.maze.update(this.clockTime);
 
       for (const obs of this.maze.crates) {
         if (obs.breakAnim && obs.breakAnim > 0) {
