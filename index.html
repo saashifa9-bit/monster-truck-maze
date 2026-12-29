@@ -30,9 +30,19 @@
           <span class="pill-tag">SMASH</span>
           <span class="pill-value" id="hudSmash">0 / 5</span>
         </div>
+        <div class="hud-pill pill-score" title="Bonus & Coin Score">
+          <span class="pill-tag">PTS</span>
+          <span class="pill-value mono" id="hudScore">0</span>
+        </div>
       </div>
 
       <div class="hud-group hud-right">
+        <div class="hud-pill pill-hp" title="Vehicle Health">
+          <span class="pill-tag">HP</span>
+          <div class="hp-track" role="progressbar" aria-label="Vehicle health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+            <div class="hp-fill" id="hudHp"></div>
+          </div>
+        </div>
         <div class="hud-pill pill-nitro">
           <span class="pill-tag">NITRO</span>
           <div class="nitro-track" role="progressbar" aria-label="Nitro boost" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">

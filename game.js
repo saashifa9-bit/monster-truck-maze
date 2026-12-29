@@ -94,11 +94,11 @@
         '################',
         '#S.L..C..*..B.K#',
         '#.####.###.###.#',
-        '#...*..#...#...#',
+        '#o..*..#o..#..o#',
         '###.##.#.#.#.#.#',
-        '#...#..#C#...#.#',
+        '#...#..#C#.P.#.#',
         '#.###.####.###.#',
-        '#.*..M..L....#.#',
+        '#.*..M..L...=.$#',
         '#.######..##..F#',
         '################',
       ],
@@ -110,18 +110,20 @@
         '################',
         '#S.M.K...C..M.*#',
         '###.##.#.#####.#',
-        '#...#..#...K...#',
+        '#o..#..#.T.K..P#',
         '#.###.####.#.###',
         '#.#.*..#.B.#.K.#',
         '#.#.#.##.#.###.#',
-        '#..K#.#M..C#...#',
+        '#..K#.#M..C#=.H#',
         '#.###.#.##.*..F#',
         '################',
       ],
       movingWalls: [
-        // Sliding steel gates that smoothly open & close Level 2 pathways
         { c1: 6, r1: 1, c2: 8, r2: 1, speed: 1.05, phase: 0 },
         { c1: 12, r1: 3, c2: 14, r2: 3, speed: 0.9, phase: Math.PI * 0.7 },
+      ],
+      enemies: [
+        { c1: 6, r1: 7, c2: 9, r2: 7, speed: 1.15, phase: 0 },
       ],
     },
     {
@@ -129,15 +131,19 @@
       startAngle: Math.PI / 2,
       grid: [
         '################',
-        '#S#...*..#...*.#',
+        '#S#o..*..#..$*.#',
         '#.#.####.#.###.#',
         '#L#.C..#.#.#M#.#',
         '#.####.#.#.#.#.#',
-        '#...B..#C..#.K.#',
+        '#..PB..#C..#.K.#',
         '###.##.#####.#.#',
-        '#..M.#...*..L#.#',
-        '#.#..###.###..F#',
+        '#..M.#.T.*.=L#.#',
+        '#.#..###.###.HF#',
         '################',
+      ],
+      enemies: [
+        { c1: 1, r1: 5, c2: 5, r2: 5, speed: 1.25, phase: 0.4 },
+        { c1: 12, r1: 1, c2: 12, r2: 3, speed: 1.1, phase: 1.5 },
       ],
     },
   ];
@@ -610,6 +616,24 @@
       this.crates = [];
       this.boostPads = [];
       this.mudPits = [];
+      this.coins = [];
+      this.bonuses = [];
+      this.powerups = [];
+      this.repairs = [];
+      this.bridges = [];
+      this.traps = [];
+      this.enemies = (levelData.enemies || []).map((e) => ({
+        x1: e.c1 * this.ts + this.ts * 0.5,
+        y1: e.r1 * this.ts + this.ts * 0.5,
+        x2: e.c2 * this.ts + this.ts * 0.5,
+        y2: e.r2 * this.ts + this.ts * 0.5,
+        x: e.c1 * this.ts + this.ts * 0.5,
+        y: e.r1 * this.ts + this.ts * 0.5,
+        angle: 0,
+        speed: e.speed || 1.2,
+        phase: e.phase || 0,
+        radius: 15,
+      }));
       this.movingWalls = (levelData.movingWalls || []).map((w) => ({
         x1: w.c1 * this.ts,
         y1: w.r1 * this.ts,
@@ -658,6 +682,18 @@
             this.boostPads.push({ col: c, row: r, x: cx, y: cy, cooldown: 0 });
           } else if (ch === 'M') {
             this.mudPits.push({ col: c, row: r, x: cx, y: cy });
+          } else if (ch === 'o') {
+            this.coins.push({ x: cx, y: cy, collected: false, phase: c * 0.7 + r });
+          } else if (ch === '$') {
+            this.bonuses.push({ x: cx, y: cy, collected: false, phase: c * 1.1 });
+          } else if (ch === 'P') {
+            this.powerups.push({ x: cx, y: cy, collected: false, phase: r * 0.9 });
+          } else if (ch === 'H') {
+            this.repairs.push({ x: cx, y: cy, collected: false, phase: c * 0.6 });
+          } else if (ch === '=') {
+            this.bridges.push({ x: cx, y: cy, state: 'intact', timer: 0 });
+          } else if (ch === 'T') {
+            this.traps.push({ x: cx, y: cy, phase: (c + r) * 0.8, active: false });
           }
         }
         this.tiles.push(row);
@@ -848,11 +884,35 @@
       }
     }
 
-    update(time) {
+    update(time, dt = 0.016) {
       for (const mw of this.movingWalls) {
         const t = 0.5 + 0.5 * Math.sin(time * mw.speed + mw.phase);
         mw.x = mw.x1 + (mw.x2 - mw.x1) * t + 3;
         mw.y = mw.y1 + (mw.y2 - mw.y1) * t + 3;
+      }
+      // Update patrolling enemy hazard vehicles
+      for (const e of this.enemies) {
+        const prevX = e.x;
+        const prevY = e.y;
+        const t = 0.5 + 0.5 * Math.sin(time * e.speed + e.phase);
+        e.x = e.x1 + (e.x2 - e.x1) * t;
+        e.y = e.y1 + (e.y2 - e.y1) * t;
+        if (Math.hypot(e.x - prevX, e.y - prevY) > 0.01) {
+          e.angle = Math.atan2(e.y - prevY, e.x - prevX);
+        }
+      }
+      // Update periodic trap zones
+      for (const tr of this.traps) {
+        tr.active = Math.sin(time * 2.1 + tr.phase) > 0.25;
+      }
+      // Update collapsing bridges
+      for (const br of this.bridges) {
+        if (br.state === 'cracking') {
+          br.timer -= dt;
+          if (br.timer <= 0) {
+            br.state = 'gone';
+          }
+        }
       }
     }
 
@@ -887,6 +947,169 @@
           ctx.lineTo(offset - 6, 9);
           ctx.stroke();
         }
+        ctx.restore();
+      }
+
+      // Breakable bridges / collapsing platforms
+      for (const br of this.bridges) {
+        ctx.save();
+        ctx.translate(br.x, br.y);
+        if (br.state === 'gone') {
+          ctx.fillStyle = '#1e2530';
+          ctx.beginPath();
+          ctx.roundRect(-24, -24, 48, 48, 6);
+          ctx.fill();
+        } else {
+          const shake = br.state === 'cracking' ? (Math.sin(time * 40) * 2.5) : 0;
+          ctx.translate(shake, 0);
+          ctx.fillStyle = br.state === 'cracking' ? '#b45309' : '#d97706';
+          ctx.strokeStyle = CONFIG.palette.ink;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.roundRect(-24, -22, 48, 44, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#78350f';
+          ctx.lineWidth = 2;
+          for (let py = -12; py <= 12; py += 12) {
+            ctx.beginPath();
+            ctx.moveTo(-22, py);
+            ctx.lineTo(22, py);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Periodic hazard trap zones
+      for (const tr of this.traps) {
+        ctx.save();
+        ctx.translate(tr.x, tr.y);
+        ctx.fillStyle = tr.active ? '#ef4444' : '#475569';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-21, -21, 42, 42, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = tr.active ? '#fef08a' : '#94a3b8';
+        for (const [sx, sy] of [[-10, -10], [10, -10], [-10, 10], [10, 10], [0, 0]]) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, tr.active ? 5 : 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Collectible coins
+      for (const c of this.coins) {
+        if (c.collected) continue;
+        const bob = Math.sin(time * 5 + c.phase) * 2.5;
+        ctx.save();
+        ctx.translate(c.x, c.y + bob);
+        ctx.fillStyle = '#ffd23f';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fff9c4';
+        ctx.beginPath();
+        ctx.arc(-2.5, -2.5, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Hidden bonus gems ($)
+      for (const b of this.bonuses) {
+        if (b.collected) continue;
+        const bob = Math.sin(time * 4 + b.phase) * 3;
+        ctx.save();
+        ctx.translate(b.x, b.y + bob);
+        ctx.fillStyle = '#a855f7';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, -13);
+        ctx.lineTo(11, 0);
+        ctx.lineTo(0, 13);
+        ctx.lineTo(-11, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#e9d5ff';
+        ctx.beginPath();
+        ctx.arc(-2, -4, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Speed boost power-ups (P)
+      for (const p of this.powerups) {
+        if (p.collected) continue;
+        const pulse = 1 + Math.sin(time * 6 + p.phase) * 0.1;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(pulse, pulse);
+        ctx.fillStyle = '#38bdf8';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffe066';
+        ctx.font = '900 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('⚡', 0, 1);
+        ctx.restore();
+      }
+
+      // Repair wrench pickups (H)
+      for (const rp of this.repairs) {
+        if (rp.collected) continue;
+        ctx.save();
+        ctx.translate(rp.x, rp.y + Math.sin(time * 4 + rp.phase) * 2);
+        ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-3, -7, 6, 14);
+        ctx.fillRect(-7, -3, 14, 6);
+        ctx.restore();
+      }
+
+      // Patrolling enemy hazard vehicles
+      for (const e of this.enemies) {
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        ctx.rotate(e.angle);
+        ctx.fillStyle = 'rgba(20, 28, 36, 0.3)';
+        ctx.beginPath();
+        ctx.roundRect(-18, -14, 38, 30, 6);
+        ctx.fill();
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-13, -15, 10, 6);
+        ctx.fillRect(3, -15, 10, 6);
+        ctx.fillRect(-13, 9, 10, 6);
+        ctx.fillRect(3, 9, 10, 6);
+        ctx.fillStyle = '#7c3aed';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.roundRect(-16, -11, 32, 22, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = Math.sin(time * 12) > 0 ? '#ef4444' : '#fde047';
+        ctx.beginPath();
+        ctx.arc(-2, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       }
 
@@ -1181,6 +1404,9 @@
       this.inMud = false;
       this.dustTimer = 0;
       this.bouncePulse = 0;
+      this.hp = 100;
+      this.invuln = 0;
+      this.turboTimer = 0;
       this.skids = [];
     }
 
@@ -1620,6 +1846,7 @@
       this.levelTime = 0;
       this.totalTime = 0;
       this.totalStars = 0;
+      this.bonusScore = 0;
       this.starsCollected = 0;
       this.clockTime = 0;
       this.shakeMag = 0;
@@ -1651,6 +1878,8 @@
         stars: document.getElementById('hudStars'),
         smash: document.getElementById('hudSmash'),
         smashPill: document.getElementById('hudSmashPill'),
+        score: document.getElementById('hudScore'),
+        hp: document.getElementById('hudHp'),
         nitro: document.getElementById('hudNitro'),
         trackName: document.getElementById('hudTrackName'),
         iconSoundOn: document.getElementById('iconSoundOn'),
@@ -1810,6 +2039,7 @@
       this.particles.clear();
       this.popups = [];
       this.levelTime = 0;
+      this.bonusScore = 0;
       this.tutorial = { step: 0, dismissed: false, timer: 0, smashed: false };
       this.starsCollected = 0;
       this.shakeMag = 0;
@@ -1855,6 +2085,17 @@
       const nitroPct = Math.round((this.truck.nitro / CONFIG.truck.nitroMax) * 100);
       this.ui.nitro.style.width = `${nitroPct}%`;
       this.ui.nitro.classList.toggle('low', nitroPct < 25);
+
+      if (this.ui.score) {
+        const smashedObs = this.maze.crates.filter((o) => o.broken).length;
+        this.ui.score.textContent = String(this.bonusScore + this.starsCollected * 250 + smashedObs * 100);
+      }
+      if (this.ui.hp) {
+        const hpPct = Math.max(0, Math.round(this.truck.hp));
+        this.ui.hp.style.width = `${hpPct}%`;
+        this.ui.hp.classList.toggle('mid', hpPct <= 60 && hpPct > 30);
+        this.ui.hp.classList.toggle('low', hpPct <= 30);
+      }
     }
 
     _checkInteractions(dt) {
@@ -1939,6 +2180,89 @@
         }
       }
 
+      // Collectible coins (+50)
+      for (const c of this.maze.coins) {
+        if (c.collected) continue;
+        if (Math.hypot(tx - c.x, ty - c.y) < r + 12) {
+          c.collected = true;
+          this.bonusScore += 50;
+          this.audio.playStar();
+          this._spawnPopup(c.x, c.y - 8, '+50', '#ffe066');
+        }
+      }
+
+      // Hidden bonus rewards (+300 + full nitro)
+      for (const b of this.maze.bonuses) {
+        if (b.collected) continue;
+        if (Math.hypot(tx - b.x, ty - b.y) < r + 14) {
+          b.collected = true;
+          this.bonusScore += 300;
+          this.truck.nitro = CONFIG.truck.nitroMax;
+          this.particles.burstStar(b.x, b.y);
+          this.audio.playStar();
+          this._spawnPopup(b.x, b.y - 10, '+300!', '#d8b4fe');
+        }
+      }
+
+      // Speed boost power-ups
+      for (const p of this.maze.powerups) {
+        if (p.collected) continue;
+        if (Math.hypot(tx - p.x, ty - p.y) < r + 14) {
+          p.collected = true;
+          this.truck.nitro = CONFIG.truck.nitroMax;
+          this.truck.turboTimer = 4;
+          this.audio.playBoostPad();
+          this._spawnPopup(p.x, p.y - 10, 'TURBO!', '#38bdf8');
+        }
+      }
+
+      // Repair wrench pickups (+40 HP)
+      for (const rp of this.maze.repairs) {
+        if (rp.collected) continue;
+        if (Math.hypot(tx - rp.x, ty - rp.y) < r + 14) {
+          rp.collected = true;
+          this.truck.hp = Math.min(100, this.truck.hp + 40);
+          this.audio.playStar();
+          this._spawnPopup(rp.x, rp.y - 10, 'REPAIR!', '#4ade80');
+        }
+      }
+
+      // Breakable bridges
+      for (const br of this.maze.bridges) {
+        if (br.state === 'intact' && Math.hypot(tx - br.x, ty - br.y) < r + 16) {
+          br.state = 'cracking';
+          br.timer = 0.65;
+          this._spawnPopup(br.x, br.y - 10, 'CRACK!', '#fbbf24');
+        }
+      }
+
+      // Vehicle damage helper (enemy vehicles & active trap zones)
+      const takeDamage = (amt, sx, sy, label) => {
+        if (this.truck.invuln > 0) return;
+        this.truck.hp = Math.max(0, this.truck.hp - amt);
+        this.truck.invuln = 1.1;
+        this.shakeMag = Math.max(this.shakeMag, 8);
+        this.audio.playWallThud(1);
+        this._spawnPopup(sx, sy - 12, label, '#ff6b6b');
+        if (this.truck.hp <= 0) {
+          this.loadLevel(this.levelIndex, true);
+        }
+      };
+
+      for (const e of this.maze.enemies) {
+        if (Math.hypot(tx - e.x, ty - e.y) < r + e.radius) {
+          this.truck.vx = -this.truck.vx * 0.65;
+          this.truck.vy = -this.truck.vy * 0.65;
+          takeDamage(25, tx, ty, 'OUCH!');
+        }
+      }
+
+      for (const tr of this.maze.traps) {
+        if (tr.active && Math.hypot(tx - tr.x, ty - tr.y) < r + 14) {
+          takeDamage(20, tx, ty, 'TRAP!');
+        }
+      }
+
       // Check finish tile
       const distFinish = Math.hypot(tx - this.maze.finish.x, ty - this.maze.finish.y);
       if (distFinish < r + 14) {
@@ -1965,7 +2289,7 @@
       if (this.levelIndex + 1 < LEVELS.length) {
         const smashedObs = this.maze.crates.filter((o) => o.broken).length;
         const timeBonus = Math.max(0, Math.round((60 - this.levelTime) * 15));
-        const stageScore = this.starsCollected * 250 + smashedObs * 100 + timeBonus;
+        const stageScore = this.bonusScore + this.starsCollected * 250 + smashedObs * 100 + timeBonus;
         this.state = 'LEVEL_CLEAR';
         this.ui.clearSubtitle.textContent = `STAGE ${this.levelIndex + 1} CLEARED`;
         if (this.ui.clearScore) this.ui.clearScore.textContent = String(stageScore);
@@ -2031,7 +2355,14 @@
     _update(dt) {
       this.clockTime += dt;
       this.shakeMag = Math.max(0, this.shakeMag - dt * 18);
-      if (this.maze) this.maze.update(this.clockTime);
+      if (this.maze) this.maze.update(this.clockTime, dt);
+      if (this.truck) {
+        if (this.truck.invuln > 0) this.truck.invuln = Math.max(0, this.truck.invuln - dt);
+        if (this.truck.turboTimer > 0) {
+          this.truck.turboTimer = Math.max(0, this.truck.turboTimer - dt);
+          this.truck.nitro = CONFIG.truck.nitroMax;
+        }
+      }
 
       for (const obs of this.maze.crates) {
         if (obs.breakAnim && obs.breakAnim > 0) {
