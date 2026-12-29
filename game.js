@@ -1512,6 +1512,7 @@
         overlayClear: document.getElementById('overlayLevelClear'),
         overlayVictory: document.getElementById('overlayVictory'),
         clearSubtitle: document.getElementById('clearSubtitle'),
+        clearScore: document.getElementById('clearScore'),
         clearTime: document.getElementById('clearTime'),
         clearBest: document.getElementById('clearBest'),
         clearStars: document.getElementById('clearStars'),
@@ -1814,8 +1815,12 @@
       this.totalStars += this.starsCollected;
 
       if (this.levelIndex + 1 < LEVELS.length) {
+        const smashedObs = this.maze.crates.filter((o) => o.broken).length;
+        const timeBonus = Math.max(0, Math.round((60 - this.levelTime) * 15));
+        const stageScore = this.starsCollected * 250 + smashedObs * 100 + timeBonus;
         this.state = 'LEVEL_CLEAR';
         this.ui.clearSubtitle.textContent = `STAGE ${this.levelIndex + 1} CLEARED`;
+        if (this.ui.clearScore) this.ui.clearScore.textContent = String(stageScore);
         this.ui.clearTime.textContent = this._formatTime(this.levelTime);
         this.ui.clearBest.textContent = this._formatTime(bestTime);
         this.ui.clearStars.textContent = `${this.starsCollected} / ${this.maze.stars.length}`;
