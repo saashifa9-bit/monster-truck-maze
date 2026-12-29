@@ -665,23 +665,39 @@
         ctx.restore();
       }
 
-      // 4. Start pad stencil
+      // 4. Clear START launch bay with directional arrow
       ctx.save();
       ctx.translate(this.start.x, this.start.y);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 3;
       ctx.setLineDash([7, 5]);
       ctx.beginPath();
-      ctx.roundRect(-22, -22, 44, 44, 8);
+      ctx.roundRect(-24, -24, 48, 48, 9);
       ctx.fill();
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Directional arrow matching startAngle
+      ctx.save();
+      ctx.rotate(this.startAngle);
+      ctx.fillStyle = '#2dd47a';
+      ctx.strokeStyle = p.ink;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(22, 0);
+      ctx.lineTo(10, -8);
+      ctx.lineTo(10, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
       ctx.fillStyle = p.ink;
       ctx.font = '900 9px "Trebuchet MS", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('GO!', 0, 22);
+      ctx.fillText('START', 0, -21);
       ctx.restore();
 
       // 5. Soft cartoon drop shadows under maze hedges/barriers
@@ -867,10 +883,40 @@
           ctx.fillRect(x0 + c * cw, y0 + r * cw, cw + 0.5, cw + 0.5);
         }
       }
-      const glow = 0.6 + Math.sin(time * 6) * 0.35;
-      ctx.strokeStyle = `rgba(255, 209, 102, ${glow})`;
-      ctx.lineWidth = 3.5;
+      const glow = 0.65 + Math.sin(time * 6) * 0.35;
+      ctx.strokeStyle = `rgba(255, 210, 63, ${glow})`;
+      ctx.lineWidth = 4;
       ctx.strokeRect(x0, y0, ts * 0.96, ts * 0.96);
+
+      // Corner arch poles (cartoon red & gold)
+      const poles = [
+        [x0 + 3, y0 + 3],
+        [x0 + ts * 0.96 - 3, y0 + 3],
+      ];
+      for (const [px, py] of poles) {
+        ctx.fillStyle = '#ff4b3e';
+        ctx.strokeStyle = CONFIG.palette.ink;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Floating FINISH badge
+      const bob = Math.sin(time * 4) * 2;
+      ctx.fillStyle = '#ffd23f';
+      ctx.strokeStyle = CONFIG.palette.ink;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(f.x - 24, y0 - 15 + bob, 48, 16, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = CONFIG.palette.ink;
+      ctx.font = '900 9px "Trebuchet MS", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('FINISH', f.x, y0 - 6.5 + bob);
       ctx.restore();
     }
 
