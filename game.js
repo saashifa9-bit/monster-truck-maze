@@ -1218,6 +1218,16 @@
           }
         }
       }
+      // Hard outer arena bounds safety clamp (prevents any tunneling on high-speed boosts)
+      const minX = ts + r;
+      const maxX = CONFIG.logicalWidth - ts - r;
+      const minY = ts + r;
+      const maxY = CONFIG.logicalHeight - ts - r;
+      if (this.x < minX) { this.x = minX; if (this.vx < 0) this.vx *= -CONFIG.truck.wallBounce; }
+      if (this.x > maxX) { this.x = maxX; if (this.vx > 0) this.vx *= -CONFIG.truck.wallBounce; }
+      if (this.y < minY) { this.y = minY; if (this.vy < 0) this.vy *= -CONFIG.truck.wallBounce; }
+      if (this.y > maxY) { this.y = maxY; if (this.vy > 0) this.vy *= -CONFIG.truck.wallBounce; }
+
       return maxImpact;
     }
 
